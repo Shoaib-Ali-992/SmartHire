@@ -1,0 +1,82 @@
+"""Single-container deployment with a supervised worker for a small pilot."""
+
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from urllib.parse import urlsplit
+
+
+def configure():
+    env = os.environ
+    url = (env.get("SH_PUBLIC_URL") or env.get("RENDER_EXTERNAL_URL", "")).rstrip("/")
+    if not re.fullmatch(r"https://[a-z0-9.-]+", url):
+        raise SystemExit("Configure the public HTTPS origin before startup.")
+    if not env.get("SH_DATABASE", "").startswith(("postgres://", "postgresql://")):
+        raise SystemExit("The hosted pilot requires persistent PostgreSQL.")
+    env["SH_PUBLIC_URL"] = url
+    hosts = {urlsplit(url).hostname, "127.0.0.1", "localhost"}
+    if env.get("RENDER_EXTERNAL_HOSTNAME"):
+        hosts.add(env["RENDER_EXTERNAL_HOSTNAME"])
+    env["SH_TRUSTED_HOSTS"] = ",".join(sorted(hosts))
+    # Render generates 32 random bytes with standard base64. Keep the same bytes.
+    env["SH_FILE_KEY"] = env.get("SH_FILE_KEY", "").replace("+", "-").replace("/", "_")
+    if not env["SH_FILE_KEY"] or len(env.get("SH_SECRET_KEY", "")) < 32:
+        raise SystemExit("Set persistent signing and encryption keys.")
+    env["SH_DEMO_ENABLED"] = env["SH_DEVELOPMENT"] = "0"
+
+
+def main():
+    configure()
+    children = []
+
+    def stop(*_):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    try:
+        children.append(
+            subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "uvicorn",
+                    "asgi:app",
+                    "--host",
+                    "0.0.0.0",
+                    "--port",
+                    str(int(os.getenv("PORT", "3000"))),
+                    "--no-access-log",
+                    "--no-proxy-headers",
+                    "--timeout-graceful-shutdown",
+                    "15",
+                ]
+            )
+        )
+        # Keep the OAuth server's secrets out of the worker process.
+        worker_env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in {"SH_SECRET_KEY", "SH_SETUP_CODE", "SH_RECRUITER_INVITE"}
+        }
+        children.append(subprocess.Popen([sys.executable, "worker.py"], env=worker_env))
+        while all(p.poll() is None for p in children):
+            time.sleep(1)
+        raise SystemExit("A required service stopped. Restarting the web service and worker together.")
+    finally:
+        for process in children:
+            if process.poll() is None:
+                process.terminate()
+        for process in children:
+            try:
+                process.wait(timeout=21)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,8 @@
+This directory contains the unmodified quantized ONNX model and tokenizer for
+sentence-transformers/all-MiniLM-L6-v2, licensed under Apache License 2.0.
+See LICENSE and model-card.md.
+Source https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2
+Revision reported by model repository 1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+SHA256
+b941bf19f1f1283680f449fa6a7336bb5600bdcd5f84d10ddc5cd72218a0fd21  model_quint8_avx2.onnx
+be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037  tokenizer.json

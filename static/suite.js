@@ -1,0 +1,1724 @@
+// All persisted actions are authorized again by the server. Demonstrations use isolated tab data.
+const $sh = (selector, root = document) => root.querySelector(selector);
+const e = (value) => escapeHtml(value ?? '');
+const post = (path, body = {}) => api(path, { method: 'POST', body });
+const intro = (title, copy, actions = '') => pageHeading(title, copy, actions);
+const card = (title, content, subtitle = '') =>
+  `<section class="panel sh-card"><div><h2>${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ''}</div>${content}</section>`;
+const line = (a, b = '') => `<div class="sh-line"><div>${a}</div>${b}</div>`;
+const split = (a, b) =>
+  `<div class="sh-split"><div class="sh-stack">${a}</div><div class="sh-stack">${b}</div></div>`;
+const actionRow = (...controls) => `<div class="sh-actions">${controls.join('')}</div>`;
+const tool = (label, name, symbol = '', style = 'btn secondary', id = '') =>
+  `<button type="button" class="${style}" data-tool="${name}" data-key="${e(id)}">${symbol ? icon(symbol) : ''}${e(label)}</button>`;
+const field = (label, name, value = '', kind = 'text', attrs = '') =>
+  `<label class="field">${e(label)}${kind === 'area' ? `<textarea name="${name}" ${attrs}>${e(value)}</textarea>` : `<input name="${name}" type="${kind}" value="${e(value)}" ${attrs}>`}</label>`;
+const selectBox = (label, name, choices, value) =>
+  `<label class="field">${label}<select name="${name}" required>${choices.map(([key, title]) => option(key, title, value)).join('')}</select></label>`;
+const check = (name, label, checked) =>
+  `<label class="sh-check"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}>${label}</label>`;
+const shForm = (name, content, submit, id = '') =>
+  `<form class="sh-form" data-sh="${name}" data-key="${e(id)}">${content}<p class="form-error" role="alert" hidden></p><button type="submit" class="btn primary">${submit}</button></form>`;
+const box = (title, copy, contents, footer = '') =>
+  showDialog(title, copy, '<div class="dialog-main sh-stack">' + contents + '</div>', footer);
+const stamp = () => new Date().toISOString();
+const saveText = (content, name) =>
+  saveReport(new Blob([content], { type: 'text/plain;charset=utf-8' }), name + '.txt');
+const pct = (label, value, max = 100) =>
+  `<div class="sh-meter">${line(e(label), `<strong>${value} / ${max}</strong>`)}<progress value="${value}" max="${max}"></progress></div>`;
+const roleList = () => state.jobs.filter((j) => j.open).map((j) => [j.id, j.title + ' · ' + j.team]);
+const toolHandlers = {},
+  formHandlers = {};
+document.addEventListener('submit', async (event) => {
+  const form = event.target;
+  if (!form.dataset.sh) return;
+  event.preventDefault();
+  const submit = $sh('[type=submit]', form);
+  if (submit.disabled) return;
+  const label = submit.textContent;
+  submit.disabled = true;
+  submit.textContent = 'Working…';
+  formError(form, '');
+  const data = new FormData(form);
+  try {
+    await formHandlers[form.dataset.sh](Object.fromEntries(data), form.dataset.key, form, data);
+  } catch (error) {
+    formError(form, error.message);
+    if (!form.isConnected) notify(error.message);
+  } finally {
+    submit.disabled = false;
+    submit.textContent = label;
+  }
+});
+document.addEventListener('click', async (event) => {
+  const btn = event.target.closest('[data-tool]');
+  if (!btn) return;
+  btn.disabled = true;
+  try {
+    await toolHandlers[btn.dataset.tool](btn.dataset.key, btn);
+  } catch (error) {
+    notify(error.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+async function changed(message = 'Saved.', close = true) {
+  if (demo) save();
+  else await refreshWorkspace();
+  if (close && dialog.open) dialog.close();
+  render();
+  notify(message);
+}
+function demoHub() {
+  const profile = {
+    plan: 'Free',
+    skills: role === 'applicant' ? 'Python, SQL, Flask, Git' : '',
+    company: role === 'recruiter' ? 'Northstar Labs' : '',
+    location: '',
+    about: '',
+    blind: false,
+  };
+  const users = [
+    {
+      id: 'u1',
+      name: 'Alex Rivera',
+      email: 'alex@example.test',
+      role: 'recruiter',
+      company: 'Northstar Labs',
+      plan: 'Free',
+    },
+    { id: 'u2', name: 'Aisha Shah', email: 'aisha@example.test', role: 'applicant', plan: 'Premium' },
+  ];
+  const admin = {
+    users,
+    jobs: state.jobs.map((j) => ({ ...j, email: users[0].email })),
+    tickets: [
+      {
+        id: 't1',
+        email: users[1].email,
+        created: relativeDate(1),
+        details: 'Please check the application deadline for the internship.',
+      },
+    ],
+    audit: [{ event: 'Company profile submitted', created: relativeDate(1) }],
+    usage: [{ feature: 'Reviews', total: 42 }],
+    providers: [],
+    applications: state.candidates.length,
+    budget: 50,
+    unit: 0,
+  };
+  const companies = Object.fromEntries(
+    state.jobs.map((j, i) => [
+      j.id,
+      {
+        company: ['Northstar Labs', 'Forma Studio', 'Lumen Data', 'Sawyer Systems'][i],
+        approved: i !== 1,
+        about: 'A sample company hiring for ' + j.team + '.',
+        location: j.mode,
+      },
+    ]),
+  );
+  return {
+    profile,
+    companies,
+    saved: [],
+    notes: [],
+    events: [],
+    team: [],
+    bulk: [],
+    shared: [],
+    tickets: [],
+    meetings: {},
+    admin: role === 'admin' ? admin : undefined,
+    limits:
+      role === 'applicant'
+        ? { Reviews: [10, 100], 'Writing drafts': [20, 200], 'Practice answers': [30, 300] }
+        : { 'Bulk files': [10, 500], 'Writing drafts': [20, 200] },
+    usage: {},
+  };
+}
+function preferences() {
+  return `<div class="sh-prefs">${tool('', 'theme', document.documentElement.dataset.theme === 'night' ? 'sun' : 'moon-stars', 'icon-button').replace('type="button"', 'aria-label="Change theme" title="Change theme" type="button"')}${tool(urdu ? 'EN' : 'اردو', 'language', '', 'text-button')}</div>`;
+}
+function otpDialog() {
+  box(
+    'Two-factor authentication',
+    'Use your authenticator app.',
+    shForm(
+      'otp',
+      field(
+        'Six-digit code',
+        'code',
+        '',
+        'text',
+        'inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required',
+      ),
+      'Sign in',
+    ),
+  );
+}
+function jobExtras(job, applicant) {
+  if (!applicant) return state.hub.blocked?.includes(job.id) ? '<strong>Hidden by administrator</strong>' : '';
+  const co = state.hub.companies[job.id],
+    saved = state.hub.saved.includes(job.id);
+  return `<div class="sh-company">${co ? `<button class="text-button" type="button" data-tool="company" data-key="${e(job.id)}">${co.logo ? `<img alt="" src="${e(co.logo)}">` : ''}${e(co.company)} ${co.approved ? icon('patch-check-fill') : ''}</button>` : ''}
+    ${tool(saved ? 'Saved' : 'Save', 'save-job', saved ? 'bookmark-fill' : 'bookmark', 'text-button', job.id)}${tool('Report', 'report-job', 'flag', 'text-button', job.id)}</div>`;
+}
+function savedPage() {
+  const jobs = state.jobs.filter((j) => j.open && state.hub.saved.includes(j.id));
+  return (
+    intro('Saved jobs', 'Open roles you bookmarked for later.', textLink('Browse jobs', 'browse')) +
+    (jobs.length
+      ? `<div class="sh-jobs">${jobs.map((j) => jobCard(j, true)).join('')}</div>`
+      : empty('No saved openings', 'Use Save on a job to keep it here.', 'bookmark'))
+  );
+}
+function versionComparison(rating, title) {
+  const previous = state.hub.previous;
+  if (!previous) return '';
+  const delta = rating.score - previous.score;
+  return `<details class="panel sh-card"><summary>Compare versions · ${previous.score} → ${rating.score} (${delta > 0 ? '+' : ''}${delta})</summary>
+    <p>Previous review · ${e(previous.title)} · ${dateLabel(previous.created, true)}. ${title !== previous.title ? 'Different targets may affect the scores.' : ''}</p>
+    ${rating.criteria.map((c) => line(e(c.label), `<strong>${previous.criteria.find((i) => i.label === c.label)?.earned ?? '–'} → ${c.earned} / ${c.max}</strong>`)).join('')}</details>`;
+}
+let lastSeenEvent;
+function hasNewEvents() {
+  const first = state.hub.events?.[0];
+  return first && lastSeenEvent !== first.application_id + first.occurred + first.label;
+}
+function notifications() {
+  const first = state.hub.events[0];
+  lastSeenEvent = first.application_id + first.occurred + first.label;
+  $sh('[data-action=activity] b')?.remove();
+  box(
+    'Notifications',
+    'Most recent application updates.',
+    state.hub.events
+      .map((event) =>
+        line(
+          button(e(event.title), 'candidate', '', 'text-button', event.application_id) +
+            '<p>' +
+            e(event.label) +
+            '</p>',
+          `<small>${dateLabel(event.occurred, true)}</small>`,
+        ),
+      )
+      .join(''),
+  );
+}
+Object.assign(toolHandlers, {
+  'save-job': async (id) => {
+    const saved = state.hub.saved,
+      adding = !saved.includes(id);
+    if (demo) state.hub.saved = adding ? [...saved, id] : saved.filter((i) => i !== id);
+    else await post('/bookmark', { id, save: adding });
+    await changed(adding ? 'Job saved.' : 'Bookmark removed.');
+  },
+  company: (id) => {
+    const co = state.hub.companies[id];
+    box(
+      co.company,
+      co.approved ? 'Verified company' : 'Company profile',
+      `<p>${e(co.location)}</p><p>${e(co.about)}</p>${co.website ? `<a class="text-button" target="_blank" rel="noopener noreferrer" href="${e(co.website)}">Company website ${icon('arrow-up-right')}</a>` : ''}`,
+    );
+  },
+  'report-job': (id) =>
+    box(
+      'Report a job',
+      getJob(id).title,
+      shForm(
+        'ticket',
+        field('What should we check?', 'details', '', 'area', 'required maxlength="1500"'),
+        'Send report',
+        id,
+      ),
+    ),
+  'email-code': async () => {
+    await post('/verify/code');
+    box(
+      'Check your email',
+      'Your code is valid for ten minutes.',
+      shForm(
+        'verify',
+        field('Verification code', 'code', '', 'text', 'inputmode="numeric" required'),
+        'Verify email',
+      ),
+    );
+  },
+  legal: () =>
+    box(
+      'Privacy & terms',
+      'How SmartHire handles your information.',
+      `<h3>Applicants</h3><p>Your profile and private review stay in your account. Applying shares a copy with the job owner. Authorized team reviewers can see skill matches and gaps. Withdraw an application to remove its live record.</p>
+    <h3>Processing</h3><p>SmartHire extracts document text and analyzes job-related evidence. ${sessionInfo.aiEnabled ? 'Selected excerpts may be sent to an external AI provider.' : 'External résumé analysis is disabled on this server.'} Voice dictation may use your browser’s speech service. Avoid sensitive information.</p>
+    <h3>Hiring decisions</h3><p>Only submit lawful, accurate material you have permission to share. Verify generated content. Recruiters must use job-related evidence, offer accommodations and make decisions themselves. Never charge applicants to apply.</p>
+    <h3>Account controls</h3><p>Sessions use cookies. Interface preferences and practice progress may be kept on your device. Account deletion removes live records. Previously downloaded files, sent email and backups may remain. Use Settings to contact the administrator.</p>`,
+    ),
+});
+Object.assign(formHandlers, {
+  otp: async (data) => {
+    sessionInfo = await post('/auth/confirm', data);
+    dialog.close();
+    sessionChannel?.postMessage('changed');
+    await startWorkspace();
+  },
+  verify: async (data) => {
+    await post('/verify/code', data);
+    location.replace('/');
+  },
+  ticket: async (data, id) => {
+    if (demo) state.hub.tickets.unshift({ ...data, created: stamp() });
+    else await post('/tickets', { ...data, job: id });
+    await changed(demo ? 'Saved in this demo.' : 'Report submitted.');
+  },
+});
+
+let writer = null,
+  planned = null;
+function builderPage() {
+  const profile = state.hub.profile;
+  const data = writer?.fields || {
+    name: sessionInfo.user?.name,
+    contact: sessionInfo.user?.email,
+    skills: profile.skills,
+    summary: profile.about,
+  };
+  return (
+    intro(
+      'Resume builder',
+      'Create a single-column resume and a matching cover letter.',
+      demo ? tool('Load example', 'writer-example', 'file-earmark-text') : '',
+    ) +
+    `<div data-workbench>${split(
+      card(
+        'Your experience',
+        shForm(
+          'writer',
+          `<div class="form-grid">${field('Full name', 'name', data.name, 'text', 'required maxlength="120"')}${field('Email or phone', 'contact', data.contact, 'text', 'required maxlength="220"')}
+      ${field('Target role', 'target', data.target, 'text', 'required maxlength="100"')}${field('Company', 'company', data.company, 'text', 'maxlength="100"')}</div>` +
+            field('Skills', 'skills', data.skills, 'text', 'required maxlength="1000"') +
+            field(
+              'Professional summary',
+              'summary',
+              data.summary,
+              'area',
+              'maxlength="1000" placeholder="Leave blank for a suggested summary"',
+            ) +
+            field(
+              'Work and projects · one example per line',
+              'work',
+              data.work,
+              'area',
+              'required maxlength="4500"',
+            ) +
+            field('Education', 'education', data.education, 'text', 'maxlength="1000"') +
+            field('Why this company?', 'motivation', data.motivation, 'area', 'maxlength="800"') +
+            selectBox(
+              'PDF style',
+              'theme',
+              ['Modern', 'Classic', 'Forest'].map((i) => [i, i]),
+              data.theme,
+            ),
+          'Create drafts',
+        ),
+      ),
+      `<div id="sh-draft" class="sh-stack">${card('Document preview', empty('Add your experience', 'The local model orders examples by relevance and suggests clearer wording.', 'file-earmark-text'))}</div>`,
+    )} </div>`
+  );
+}
+function paintWriter() {
+  const r = writer.result;
+  const target = $sh('#sh-draft');
+  if (!target) return;
+  target.innerHTML =
+    card(
+      'Resume',
+      `<article class="sh-paper ${e(writer.fields.theme)}">${r.resume.map(([text, level]) => `<p class="sh-${level}">${e(text)}</p>`).join('')}</article>` +
+        tool('Resume PDF', 'save-pdf', 'download', 'btn primary', 'resume'),
+    ) +
+    card(
+      'Suggested rewrites',
+      r.rewrites.map((x, i) => line(e(x), tool('Use draft', 'rewrite', '', 'text-button', i))).join(''),
+      'Check each verb and replace bracketed prompts with real results before exporting.',
+    ) +
+    card(
+      'Cover letter',
+      `<textarea id="sh-letter" rows="16" aria-label="Cover letter draft">${e(r.cover)}</textarea>` +
+        tool('Cover letter PDF', 'save-pdf', 'download', 'btn secondary', 'cover'),
+    );
+}
+formHandlers.writer = async (fields) => {
+  const result = await post('/tools/documents', fields);
+  writer = { fields, result };
+  paintWriter();
+  $sh('#sh-draft')?.scrollIntoView({ block: 'nearest' });
+};
+toolHandlers['writer-example'] = () => {
+  writer = {
+    fields: {
+      name: 'Aisha Shah',
+      target: 'Python Developer',
+      contact: 'aisha@example.test',
+      skills: 'Python, Flask, SQL',
+      company: 'Northstar Labs',
+      work: 'Built a Flask service for a class project serving 60 students.\nResponsible for testing SQL queries',
+      education: 'BS Computer Science · 2026',
+      motivation: 'Your work on accessible education tools interests me.',
+    },
+  };
+  render();
+};
+toolHandlers.rewrite = (idx) => {
+  const area = $sh('[data-sh=writer] [name=work]');
+  const line = writer.result.resume.filter(([text]) => text.startsWith('• '))[idx][0].slice(2);
+  area.value = area.value.replace(line, writer.result.rewrites[idx]);
+  area.focus();
+  notify('Edit the suggested wording and create drafts again.');
+};
+toolHandlers['save-pdf'] = async (kind) => {
+  const fields = Object.fromEntries(new FormData($sh('[data-sh=writer]')));
+  if (JSON.stringify(fields) !== JSON.stringify(writer.fields))
+    throw Error('Create drafts again to include your changes.');
+  const response = await fetch('/api/tools/pdf', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': sessionInfo.csrf },
+    body: JSON.stringify({ ...fields, kind, cover: $sh('#sh-letter').value }),
+  });
+  if (!response.ok) throw Error((await response.json()).error);
+  saveReport(await response.blob(), 'SmartHire-' + kind + '.pdf');
+};
+function careerPage() {
+  const p = state.hub.profile;
+  return (
+    intro(
+      'Career plan',
+      'Check resume readability, compare your skills with open roles and plan your next steps.',
+    ) +
+    `<div class="sh-stack" data-workbench>${split(
+      card(
+        'ATS compatibility',
+        shForm(
+          'ats',
+          `<label class="field resume-picker">${state.savedResume ? 'Choose a different file or leave blank to use your saved resume' : 'Drop a PDF or DOCX here'}<input type="file" name="resume" accept=".pdf,.docx" ${state.savedResume ? '' : 'required'}></label>` +
+            field('Required skills, separated by commas', 'skills', p.skills),
+          'Check resume',
+        ) + '<div id="ats-output" class="sh-stack" aria-live="polite"></div>',
+        'A practical checklist for applicant tracking systems.',
+      ),
+      card(
+        'Job recommendations',
+        shForm(
+          'recommend',
+          field('Your skills, separated by commas', 'skills', p.skills) +
+            (state.savedResume ? check('include', 'Include my private resume', true) : ''),
+          'Find matching jobs',
+        ) + '<div class="sh-stack" id="recommendations"></div>',
+        'Compare your evidence with the skills each job lists.',
+      ),
+    )}
+    ${card(
+      '90-day roadmap',
+      shForm(
+        'roadmap',
+        field(
+          'Target role',
+          'target',
+          planned?.target || roleList()[0]?.[1].split(' · ')[0],
+          'text',
+          'required',
+        ) +
+          field(
+            'Skills to develop',
+            'skills',
+            planned?.skills || '',
+            'text',
+            'required placeholder="SQL, testing, teamwork"',
+          ),
+        'Build plan',
+      ) + '<div id="roadmap"></div>',
+      'Choose a recommended job or enter your own goals.',
+    )}</div>`
+  );
+}
+formHandlers.ats = async (_, id, form, data) => {
+  const result = await post('/tools/ats', data);
+  $sh('#ats-output').innerHTML =
+    pct('Readability score', result.score) +
+    result.checks
+      .map(([name, pass, note]) =>
+        line(
+          `<b>${icon(pass ? 'check-circle' : 'exclamation-circle')} ${e(name)}</b>${pass ? '' : `<p>${e(note)}</p>`}`,
+        ),
+      )
+      .join('') +
+    `<details><summary>Preview extracted text</summary><pre>${e(result.preview)}</pre></details><small>Different tracking systems may read the same document differently.</small>`;
+};
+let matches = [];
+formHandlers.recommend = async (data) => {
+  const jobs = state.jobs
+    .filter((j) => j.open)
+    .slice(0, 150)
+    .map(({ id, skills }) => ({ id, skills }));
+  matches = (await post('/tools/recommend', { ...data, jobs })).results;
+  $sh('#recommendations').innerHTML =
+    matches
+      .map((m) =>
+        line(
+          `<strong>${e(getJob(m.id)?.title)} · ${m.score}%</strong>
+    <p>Found · ${e(m.matched.join(', ') || 'No matches')}</p><p>To verify · ${e(m.missing.join(', ') || 'All listed skills found')}</p>`,
+          actionRow(
+            tool('Plan', 'plan-job', '', 'text-button', m.id),
+            tool('View', 'view-job', '', 'text-button', m.id),
+          ),
+        ),
+      )
+      .join('') || '<p>No openings yet. You can still build a roadmap.</p>';
+};
+toolHandlers['view-job'] = (id) => box('Job details', '', jobCard(getJob(id), true));
+toolHandlers['plan-job'] = (id) => {
+  const form = $sh('[data-sh=roadmap]');
+  form.elements.target.value = getJob(id).title;
+  form.elements.skills.value =
+    matches.find((m) => m.id === id)?.missing.join(', ') || getJob(id).skills.join(', ');
+  form.requestSubmit();
+  form.scrollIntoView({ block: 'center' });
+};
+formHandlers.roadmap = (data) => {
+  planned = data;
+  const skills = data.skills
+    .split(',')
+    .map((i) => i.trim())
+    .filter(Boolean);
+  if (!skills.length) throw Error('Add at least one skill.');
+  const blocks = [
+    [
+      'Days 1–30',
+      `Choose a beginner exercise for ${skills[0]}. Complete two guided tasks each week, then repeat one without a guide. Record what you needed help with.`,
+    ],
+    [
+      'Days 31–60',
+      `Build a small ${data.target} project using ${skills.slice(0, 3).join(', ')}. Ask a peer to test it. Fix one issue and measure the change.`,
+    ],
+    [
+      'Days 61–90',
+      `Publish a short case study, explain your choices around ${skills.at(-1)}, and practice a project interview. Add the verified result to your resume and review it for ${data.target} openings.`,
+    ],
+  ];
+  $sh('#roadmap').innerHTML =
+    `<div class="sh-columns">${blocks.map(([title, copy]) => `<article><h3>${title}</h3><p>${e(copy)}</p></article>`).join('')}</div>` +
+    tool('Download plan', 'save-plan', 'download');
+};
+toolHandlers['save-plan'] = () => saveText($sh('#roadmap .sh-columns').innerText, 'career-plan');
+
+let practiceSession = null;
+function mockPage() {
+  return (
+    intro(
+      'Mock interview',
+      'Practice in private. Your answers are never shown to a recruiter.',
+      practiceSession ? tool('End session', 'end-practice', 'x-lg') : '',
+    ) +
+    `<div id="sh-practice" data-workbench>${split(
+      card(
+        'Choose a role',
+        shForm(
+          'start-mock',
+          selectBox('Interview for', 'job', [['custom', 'Enter a role'], ...roleList()], roleList()[0]?.[0]) +
+            field('Custom role', 'title', '', 'text', 'maxlength="100" placeholder="Data analyst"') +
+            field('Focus skill', 'skill', '', 'text', 'maxlength="65" placeholder="SQL"'),
+          'Start mock interview',
+        ),
+      ),
+      card(
+        'How it works',
+        `<p>Answer three core questions and a follow-up based on your first answer. Review the feedback after each response and download your report at the end.</p>
+        <p>The local model estimates relevance. A checklist looks for reasoning, actions and results in English. Use the score to guide your practice.</p>
+        <a href="#resume" class="text-button">Practice from a resume review ${icon('arrow-right')}</a>`,
+      ),
+    )}</div>`
+  );
+}
+function startPractice(title, questions) {
+  practiceSession = { title, questions: questions.slice(0, 3), rounds: [], feedback: false };
+  go('mock');
+}
+toolHandlers['practice-review'] = () =>
+  startPractice(
+    'Resume interview',
+    [...document.querySelectorAll('.practice-card h3')].map((i) => i.textContent),
+  );
+formHandlers['start-mock'] = (data) => {
+  const job = getJob(data.job);
+  const title = job?.title || data.title.trim();
+  if (!title) throw Error('Enter a role or select a job.');
+  const skill = data.skill.trim() || job?.skills[0] || 'a core skill';
+  startPractice(title, [
+    `Tell me about a project where you used ${skill}. What was your contribution and what changed?`,
+    `As a ${title}, how would you check the quality of your work involving ${job?.skills[1] || skill}?`,
+    'Describe a disagreement about a deadline. What options did you consider, and how did the team resolve it?',
+  ]);
+};
+function feedbackBlock(r) {
+  return (
+    pct('Practice score', r.score) +
+    Object.entries(r.metrics)
+      .map(([k, v]) => pct(k, v))
+      .join('') +
+    r.advice.map((a) => `<p>${e(a)}</p>`).join('') +
+    `<h3>Try this structure</h3><p>${e(r.outline)}</p>`
+  );
+}
+function paintPractice() {
+  const s = practiceSession,
+    target = $sh('#sh-practice');
+  if (!s || !target) return;
+  const last = s.rounds.at(-1);
+  const q = s.questions[s.rounds.length];
+  if (s.feedback) {
+    target.innerHTML = split(
+      card(
+        'Your answer',
+        `<h3>${e(last.question)}</h3><p>${e(last.answer)}</p>` +
+          tool(q ? 'Next question' : 'View report', 'next', 'arrow-right', 'btn primary'),
+      ),
+      card('Feedback', feedbackBlock(last)),
+    );
+  } else if (q) {
+    target.innerHTML = split(
+      card(
+        `Question ${s.rounds.length + 1} · ${e(s.title)}`,
+        `<h2>${e(q)}</h2>` +
+          shForm(
+            'answer',
+            field('Your answer', 'answer', '', 'area', 'rows="8" required maxlength="5000"') +
+              (window.SpeechRecognition || window.webkitSpeechRecognition
+                ? tool('Dictate answer', 'dictate', 'mic') +
+                  '<small>Dictation may send audio to your browser’s speech provider. Check the transcript before submitting.</small>'
+                : '<small>Browser dictation is unavailable. Type your answer or use keyboard dictation.</small>'),
+            'Review answer',
+          ),
+      ),
+      card(
+        'Practice tips',
+        `<p>Start with a specific situation. Explain the decision you made, the action you took and the outcome you checked.</p><p>Use only examples you can support. This exercise assesses answer structure, not your qualifications.</p>`,
+      ),
+    );
+  } else {
+    target.innerHTML = card(
+      'Practice report',
+      pct('Average practice score', Math.round(s.rounds.reduce((a, b) => a + b.score, 0) / s.rounds.length)) +
+        s.rounds
+          .map(
+            (r, i) =>
+              `<details><summary>${i + 1}. ${e(r.question)} · ${r.score}/100</summary><p>${e(r.answer)}</p>${feedbackBlock(r)}</details>`,
+          )
+          .join('') +
+        actionRow(
+          tool('Download report', 'practice-report', 'download', 'btn primary'),
+          tool('Practice again', 'end-practice', 'arrow-repeat'),
+        ),
+    );
+  }
+}
+formHandlers.answer = async (data) => {
+  const s = practiceSession,
+    question = s.questions[s.rounds.length];
+  const result = await post('/tools/answer', { topic: s.title, question, answer: data.answer });
+  if (s !== practiceSession) return;
+  s.rounds.push({ ...result, question, answer: data.answer });
+  if (s.rounds.length === 1) s.questions.splice(1, 0, result.follow);
+  s.feedback = true;
+  paintPractice();
+};
+toolHandlers.next = () => {
+  practiceSession.feedback = false;
+  paintPractice();
+};
+toolHandlers['end-practice'] = () => {
+  practiceSession = null;
+  render();
+};
+toolHandlers['practice-report'] = () =>
+  saveText(
+    [
+      practiceSession.title,
+      dateLabel(stamp(), true),
+      ...practiceSession.rounds.flatMap((r) => [
+        '',
+        r.question,
+        r.answer,
+        `Practice score ${r.score}/100`,
+        ...Object.entries(r.metrics).map(([k, v]) => k + ' ' + v + '/100'),
+        ...r.advice,
+        r.outline,
+      ]),
+    ].join('\n'),
+    'SmartHire-practice',
+  );
+toolHandlers.dictate = (_, btn) => {
+  const dictation = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+  const input = $sh('[name=answer]', btn.form);
+  dictation.lang = 'en-US';
+  dictation.onresult = (ev) => {
+    input.value = (input.value + ' ' + ev.results[0][0].transcript).trim().slice(0, 5000);
+  };
+  dictation.onerror = () => notify('Dictation unavailable. You can type your answer.');
+  dictation.onend = () => (btn.textContent = 'Dictate answer');
+  dictation.start();
+  btn.textContent = 'Listening…';
+};
+function meetingCard(id, compact = false) {
+  const m = state.hub.meetings?.[id];
+  if (!m) return '';
+  if (compact) return `<a class="text-button" href="${reviewLink(id, 'details')}">${e(m.stage)}</a>`;
+  return `<div class="sh-meeting"><h3>${e(m.stage)}</h3>
+    ${m.start_at && m.link ? `<p>${e(new Date(m.start_at).toLocaleString())} · ${e(Intl.DateTimeFormat().resolvedOptions().timeZone)}</p>${actionRow(`<a href="${e(m.link)}" target="_blank" rel="noopener noreferrer" class="btn primary">Join meeting</a>`, tool('Add to calendar', 'calendar', 'calendar3', 'btn secondary', id))}` : ''}
+    ${m.offer ? `<pre>${e(m.offer)}</pre>` + tool('Download offer', 'offer', 'download', 'btn secondary', id) : ''}</div>`;
+}
+function workflow(id) {
+  const c = getCandidate(id);
+  const h = state.hub;
+  const notes = h.notes.filter((n) => n.application_id === id);
+  const scheduled = h.meetings[id]?.stage === 'Interview scheduled';
+  const form = shForm(
+    'schedule',
+    field('Interview date and time · local', 'start', '', 'datetime-local', 'required') +
+      field('Meeting link', 'link', '', 'url', 'required placeholder="https://…"'),
+    scheduled ? 'Reschedule interview' : 'Schedule interview',
+    id,
+  );
+  box(
+    c.name,
+    'Interview management · ' + (getJob(c.jobId)?.title || ''),
+    meetingCard(id) +
+      (c.status === 'Shortlisted'
+        ? `<details ${scheduled ? '' : 'open'}><summary>Interview scheduling</summary>${form}</details>` +
+          (scheduled
+            ? actionRow(
+                tool('Mark completed', 'complete', '', 'btn secondary', id),
+                tool('Cancel interview', 'cancel-interview', '', 'btn secondary', id),
+              )
+            : '') +
+          `<details><summary>Decision & offer</summary><p>Applicants see these updates. Use the application status to record a rejection.</p>${tool('Mark final decision stage', 'decision-stage', '', 'btn secondary', id)}
+      ${shForm('offer-letter', field('Offer letter · visible to applicant', 'offer', '', 'area', 'required maxlength="7000"') + check('confirm', 'I approve this offer and am authorized to issue it.', false).replace('type="checkbox"', 'type="checkbox" required'), 'Issue offer', id)}</details>`
+        : '<p>Shortlist the applicant in their review to schedule an interview or issue an offer.</p>') +
+      shForm(
+        'note',
+        field('Private note', 'detail', '', 'area', 'required maxlength="2400"'),
+        'Save note',
+        id,
+      ) +
+      `<h3>Evaluation history</h3>${h.profile.blind ? '<p>Notes are hidden while blind screening is on.</p>' : notes.map((n) => `<div class="sh-record"><strong>${e(n.category)} · ${e(n.name)}</strong><p>${dateLabel(n.created, true)}</p><pre>${e(n.detail)}</pre></div>`).join('') || '<p>No notes or evaluations yet.</p>'}`,
+    button('Review application', 'candidate', 'arrow-left', 'secondary', id),
+  );
+}
+async function manageInterview(id, action, data = {}) {
+  if (demo) {
+    const h = state.hub,
+      created = stamp();
+    if (data.detail)
+      h.notes.unshift({
+        application_id: id,
+        category: action,
+        detail: data.detail,
+        created,
+        name: 'Demo reviewer',
+      });
+    else {
+      h.meetings[id] = {
+        stage: action,
+        link: data.link,
+        start_at: data.start,
+        offer: data.offer,
+        updated: created,
+      };
+      const c = getCandidate(id);
+      c.timeline ||= [{ label: 'Application submitted', occurred: c.applied }];
+      c.timeline.push({ label: action, occurred: created });
+      h.events.unshift({ application_id: id, title: getJob(c.jobId).title, label: action, occurred: created });
+    }
+  } else await post('/interview/' + id, { action, ...data });
+  await changed(action + ' saved.');
+  if (action !== 'Team feedback') workflow(id);
+}
+Object.assign(toolHandlers, {
+  workflow,
+  complete: (id) => manageInterview(id, 'Interview completed'),
+  'cancel-interview': (id) => manageInterview(id, 'Interview cancelled'),
+  'decision-stage': (id) => manageInterview(id, 'Final decision'),
+  offer: (id) => saveText(state.hub.meetings[id].offer, 'offer-letter'),
+  calendar: (id) => {
+    const m = state.hub.meetings[id];
+    const time = (ms) => new Date(ms).toISOString().replaceAll(/[-:]/g, '').split('.')[0] + 'Z';
+    const start = Date.parse(m.start_at);
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//SmartHire//Interviews//EN',
+      'BEGIN:VEVENT',
+      'UID:' + id + '@smarthire',
+      'DTSTAMP:' + time(Date.now()),
+      'DTSTART:' + time(start),
+      'DTEND:' + time(start + 1800000),
+      'SUMMARY:Job interview',
+      'URL:' + encodeURI(m.link),
+      'END:VEVENT',
+      'END:VCALENDAR',
+      '',
+    ];
+    saveReport(new Blob([lines.join('\r\n')], { type: 'text/calendar' }), 'interview.ics');
+  },
+  evaluate: (id) => {
+    const answers = [...dialog.querySelectorAll('[data-answer]')],
+      ratings = [...dialog.querySelectorAll('[data-rating]')];
+    if (!answers.some((a) => a.value.trim()) && !ratings.some((r) => r.value))
+      throw Error('Enter an observation or choose a rating.');
+    const detail = interviewSheet.core
+      .map((q, i) =>
+        [q.label + ' · ' + (ratings[i].value || 'Unrated'), q.question, answers[i].value].join('\n'),
+      )
+      .join('\n\n');
+    return manageInterview(id, 'Evaluation', { detail });
+  },
+  'draft-job': async (_, btn) => {
+    const f = btn.form.elements;
+    if (!f.title.value.trim()) {
+      f.title.reportValidity();
+      return;
+    }
+    const result = await post('/tools/description', { title: f.title.value });
+    const hint = document.createElement('div');
+    hint.className = 'sh-meeting';
+    btn.form.querySelector('.sh-meeting')?.remove();
+    hint.innerHTML =
+      `<strong>Suggested draft</strong><pre>${e(result.description)}</pre><p>${e(result.skills)}</p>` +
+      tool('Use this draft', 'accept-job', 'check2');
+    hint.querySelector('button').addEventListener(
+      'click',
+      () => {
+        f.description.value = result.description;
+        f.skills.value = result.skills;
+        hint.remove();
+      },
+      { once: true },
+    );
+    btn.after(hint);
+  },
+  'accept-job': () => {},
+});
+Object.assign(formHandlers, {
+  schedule: (data, id) => {
+    if (!data.link.startsWith('https://') || Date.parse(data.start) <= Date.now())
+      throw Error('Use a future date and a secure HTTPS link.');
+    return manageInterview(id, 'Interview scheduled', {
+      start: new Date(data.start).toISOString(),
+      link: data.link,
+    });
+  },
+  'offer-letter': (data, id) => manageInterview(id, 'Offer letter', { offer: data.offer }),
+  note: (data, id) => manageInterview(id, 'Private note', data),
+  feedback: (data, id) => manageInterview(id, 'Team feedback', data),
+});
+let comparisonJob = '';
+function comparePage() {
+  const h = state.hub;
+  const jobs = state.jobs.map((j) => [j.id, j.title]);
+  if (!jobs.length)
+    return intro(
+      'Compare resumes',
+      'Post a job to set the comparison criteria.',
+      button('Post a job', 'new-job', 'plus', 'primary'),
+    );
+  const job = getJob(comparisonJob) || state.jobs[0];
+  comparisonJob = job.id;
+  const records = [
+    ...state.candidates.filter((c) => c.jobId === job.id && c.score != null),
+    ...h.bulk
+      .filter((i) => i.job_id === job.id)
+      .map((i) => ({
+        bulk: true,
+        id: i.id,
+        name: h.profile.blind ? 'File ' + i.id.slice(0, 8) : i.label,
+        score: i.result.score,
+        skills: i.result.matched,
+        missing: i.result.missing,
+        questions: i.result.questions,
+      })),
+  ];
+  return (
+    intro(
+      'Compare resumes',
+      'Compare evidence for the same role. Only a person can change a hiring decision.',
+    ) +
+    `<div data-workbench class="sh-stack">${card(
+      'Role & files',
+      selectBox('Job posting', 'comparison', jobs, job.id) +
+        tags(job.skills) +
+        shForm(
+          'bulk',
+          `<label class="field resume-picker">Drop up to 20 PDF or DOCX files here · 5 MB each<input type="file" required name="files" multiple accept=".pdf,.docx"></label>
+        <p id="bulk-progress" role="status"></p>`,
+          'Analyze files',
+          job.id,
+        ),
+      'Bulk review saves file labels and skill summaries. It does not create applications.',
+    )}
+      ${card(
+        'Side-by-side review',
+        `<div class="sh-compare">${
+          records
+            .map(
+              (
+                c,
+              ) => `<article class="sh-record"><h3>${e(c.name)}</h3><small>${c.bulk ? 'Uploaded file' : 'Application'}</small>
+        ${pct('Skill coverage', c.score)}<strong>Evidence found</strong>${tags(c.skills)}<strong>To verify</strong>${tags(c.missing)}
+        ${c.bulk ? `<details><summary>Interview prompts</summary>${c.questions.map((q) => '<p>' + e(q) + '</p>').join('')}</details>` + tool('Remove', 'remove-bulk', 'trash', 'text-button', c.id) : button('Open review', 'candidate', '', 'secondary', c.id)}</article>`,
+            )
+            .join('') || '<p>No reviewed files for this role yet.</p>'
+        }</div>`,
+        'Application scores use the criteria in effect at submission. Check skill lists if the job has changed.',
+      )}</div>`
+  );
+}
+document.addEventListener('change', (event) => {
+  if (event.target.name === 'comparison') {
+    comparisonJob = event.target.value;
+    render();
+  }
+});
+formHandlers.bulk = async (_, id, form, data) => {
+  const files = data.getAll('files'),
+    errors = [],
+    job = getJob(id);
+  if (files.length > 20) throw Error('Choose up to 20 files.');
+  const progress = $sh('#bulk-progress');
+  for (const [idx, file] of files.entries()) {
+    progress.textContent = `Reviewing ${idx + 1} of ${files.length}…`;
+    const sent = new FormData();
+    sent.append('resume', file);
+    sent.append('job', id);
+    sent.append('title', job.title);
+    sent.append('skills', job.skills.join(','));
+    try {
+      const result = await post('/tools/bulk', sent);
+      if (demo) state.hub.bulk.unshift(result);
+    } catch (err) {
+      errors.push(file.name + ' · ' + err.message);
+    }
+  }
+  await changed(`${files.length - errors.length} files reviewed.`);
+  if (errors.length)
+    box('Files needing attention', 'Other results have been saved.', `<pre>${e(errors.join('\n'))}</pre>`);
+};
+toolHandlers['remove-bulk'] = async (id) => {
+  if (demo) state.hub.bulk = state.hub.bulk.filter((b) => b.id !== id);
+  else await api('/bulk/' + id, { method: 'DELETE' });
+  await changed('Review removed.');
+};
+function teamPage() {
+  const h = state.hub;
+  return (
+    intro('Hiring team', 'As the job owner, you control decisions, interview invitations and offers.') +
+    split(
+      card(
+        'Reviewer access',
+        (demo
+          ? '<p>Team invitations require a signed-in recruiter.</p>'
+          : shForm(
+              'team',
+              field('Recruiter email', 'email', '', 'email', 'required'),
+              'Grant reviewer access',
+            )) +
+          h.team.map((t) => line(e(t.email), tool('Revoke', 'revoke', '', 'text-button', t.email))).join(''),
+        'Reviewers can see skill lists for all your applications and send feedback. They cannot access files, contact details or private notes.',
+      ),
+      card(
+        'Shared with me',
+        h.shared
+          .map(
+            (c) =>
+              `<details><summary>${e(c.title)} · ${e(c.id.slice(0, 8))}</summary><p>${e(c.company)} · ${e(c.processing)}</p><strong>Evidence found</strong>${tags(c.matched)}<strong>To verify</strong>${tags(c.missing)}${shForm('feedback', field('Feedback for owner', 'detail', '', 'area', 'required maxlength="2400"'), 'Send feedback', c.id)}</details>`,
+          )
+          .join('') ||
+          empty('No shared applications', 'Reviews delegated to this account will appear here.', 'people'),
+      ),
+    )
+  );
+}
+formHandlers.team = async (data) => {
+  await post('/team', data);
+  await changed('Reviewer added.');
+};
+toolHandlers.revoke = async (email) => {
+  await post('/team', { email, remove: true });
+  await changed('Access revoked.');
+};
+
+function settingsPage() {
+  const h = state.hub,
+    p = h.profile,
+    owner = role === 'recruiter';
+  const security = card(
+    'Account security',
+    demo
+      ? '<p>Sign in with your own account to manage two-factor authentication and deletion.</p>'
+      : `<p>${e(sessionInfo.user.email)} · Two-factor authentication ${p.twoFactor ? 'enabled' : 'off'}</p>` +
+          tool(
+            p.twoFactor ? 'Disable two-factor authentication' : 'Set up two-factor authentication',
+            'security',
+            'shield-lock',
+          ) +
+          (role === 'admin' ? '' : tool('Delete account', 'delete-account', 'trash', 'text-button')),
+  );
+  if (role === 'admin') return intro('Settings','Administrator account') + '<div class="sh-stack">' + card('AI integrations',textLink('Manage integrations','integrations'),'Choose providers, verify connections and configure the review queue.') + security + '</div>';
+  const filled =
+    [
+      p.about,
+      p.location,
+      owner ? p.company : p.skills,
+      owner ? p.website : state.savedResume || demoReview,
+    ].filter(Boolean).length * 25;
+  return (
+    intro(
+      'Settings',
+      'Manage your profile, privacy and plan.',
+      tool('Privacy & terms', 'legal', 'shield-check'),
+    ) +
+    `<div data-workbench>${split(
+      card(
+        owner ? 'Company profile' : 'My profile',
+        pct('Profile completion', filled) +
+          shForm(
+            'profile',
+            (owner
+              ? field('Company name', 'company', p.company, 'text', 'maxlength="100"') +
+                field('Website', 'website', p.website, 'url', 'placeholder="https://…"') +
+                `<label class="field">Company logo · PNG or JPEG, 110 KB max<input type="file" name="image" accept="image/png,image/jpeg"></label>${p.logo ? `<img src="${e(p.logo)}" alt="Company logo" width="68">` + check('clear', 'Remove logo', false) : ''}` +
+                `<small>${p.approved ? 'Verified company' : 'Company verification is managed by the administrator.'}</small>`
+              : field('Skills', 'skills', p.skills, 'text', 'maxlength="800"')) +
+              field('Location', 'location', p.location) +
+              field(
+                owner ? 'About the company' : 'Professional summary',
+                'about',
+                p.about,
+                'area',
+                'maxlength="1200"',
+              ) +
+              (owner
+                ? check(
+                    'blind',
+                    'Blind screening · hide identities, attached files and free-text notes',
+                    p.blind,
+                  )
+                : ''),
+            'Save profile',
+          ),
+        owner
+          ? 'Shown with your public openings. Identity changes require verification again.'
+          : 'Private details used to prefill your career tools.',
+      ) + security,
+      card(
+        p.plan + ' plan',
+        Object.entries(h.limits)
+          .map(([k, [a, b]]) => pct(k, h.usage[k] || 0, p.plan === 'Premium' ? b : a))
+          .join('') +
+          `<details><summary>Free & Premium allowances</summary>${Object.entries(h.limits)
+            .map(([k, [a, b]]) => line(e(k), a + ' / ' + b))
+            .join('')}</details>` +
+          (p.billing
+            ? tool(
+                p.subscribed ? 'Manage billing' : 'View Premium checkout',
+                'billing',
+                'arrow-up-right',
+                'btn primary',
+              )
+            : '<p>Online billing is off. Use the support form to request a plan change.</p>'),
+        'Monthly usage resets on the first day of each month, UTC.' +
+          (p.plan_until ? ' Access through ' + e(p.plan_until) + '.' : ''),
+      ) +
+        card(
+          'Help & complaints',
+          shForm(
+            'ticket',
+            field('Message to the administrator', 'details', '', 'area', 'maxlength="1500" required'),
+            demo ? 'Save demo request' : 'Send request',
+          ) +
+            h.tickets
+              .map(
+                (t) =>
+                  `<details><summary>${dateLabel(t.created)} · ${t.answer ? 'Answered' : 'Open'}</summary><p>${e(t.details)}</p><p>${e(t.answer)}</p></details>`,
+              )
+              .join(''),
+        ),
+    )}</div>`
+  );
+}
+function manageButton(title, action, id, value) {
+  return tool(title, 'manage', '', 'btn secondary', [action, id, Number(value)].join('|'));
+}
+async function manage(data) {
+  if (!demo) await post('/manage', data);
+  else {
+    const h = state.hub.admin;
+    const target = h.users.find((u) => u.id === data.id);
+    if (data.action === 'budget') Object.assign(h, { budget: data.budget, unit: data.unit });
+    else if (data.action === 'block') h.jobs.find((j) => j.id === data.id).blocked = data.value;
+    else if (data.action === 'answer') h.tickets.find((t) => t.id === data.id).answer = data.answer;
+    else target[data.action] = data.action === 'plan' ? (data.value ? 'Premium' : 'Free') : data.value;
+    h.audit.unshift({ event: data.action + ' updated', created: stamp() });
+  }
+  await changed(demo ? 'Demo updated.' : 'Change recorded.');
+}
+function adminPage() {
+  const a = state.hub.admin;
+  const calls = a.providers.reduce((sum, p) => sum + p.calls, 0);
+  return (
+    intro('Administration', 'Service activity, moderation and spending controls.') +
+    `<div class="sh-stack" data-workbench>
+    <div class="sh-columns">${[
+      ['Accounts', a.users.length, 'users'],
+      ['Job listings', a.jobs.length, 'moderate'],
+      ['Open tickets', a.tickets.filter((t) => !t.answer).length, 'support'],
+    ]
+      .map(
+        ([title, value, page]) =>
+          `<a href="#${page}"><h3>${title} ${icon('arrow-up-right')}</h3><b>${value}</b></a>`,
+      )
+      .join('')}</div>` +
+    split(
+      card(
+        'Service usage',
+        line('Applications', a.applications) +
+          a.usage.map((u) => line(e(u.feature) + ' this month', u.total)).join('') +
+          a.providers.map((p) => line(e(p.provider) + ' calls today', p.calls)).join('') +
+          line('External calls today', calls) +
+          line('Estimated cost today', a.unit > 0 ? '$' + (calls * a.unit).toFixed(4) : 'No estimate'),
+      ),
+      card(
+        'AI budget',
+        shForm(
+          'budget',
+          field('Daily attempts per provider', 'budget', a.budget, 'number', 'min="0" max="1000000" required') +
+            field(
+              'Estimated USD per attempt',
+              'unit',
+              a.unit,
+              'number',
+              'min="0" max="1000" step="0.000001" required',
+            ),
+          'Save limits',
+        ),
+        'Zero daily attempts disables external calls. Cost estimates use your average rate. Verify actual charges with the provider.',
+      ),
+    ) +
+    '</div>'
+  );
+}
+function userPage() {
+  return (
+    intro('Accounts', 'Verify company identities, manage access and grant plans.') +
+    card(
+      'Registered members',
+      state.hub.admin.users
+        .map((u) =>
+          line(
+            `<strong>${e(u.name)} · ${e(u.role)}</strong><p>${e(u.email)} · ${e(u.plan || 'Free')} ${u.plan_until ? 'through ' + e(u.plan_until) : ''}</p><p>${e(u.company)} ${e(u.website)}</p>`,
+            actionRow(
+              u.company
+                ? manageButton(
+                    u.approved ? 'Revoke verification' : 'Verify company',
+                    'approved',
+                    u.id,
+                    !u.approved,
+                  )
+                : '',
+              manageButton(
+                u.plan === 'Premium' ? 'Set Free' : 'Grant Premium',
+                'plan',
+                u.id,
+                u.plan !== 'Premium',
+              ),
+              manageButton(u.suspended ? 'Reinstate' : 'Suspend', 'suspended', u.id, !u.suspended),
+            ),
+          ),
+        )
+        .join('') || '<p>No members yet.</p>',
+    )
+  );
+}
+function moderationPage() {
+  return (
+    intro(
+      'Job moderation',
+      'Flagged wording calls for human review. Blocking hides a posting and stops new applications.',
+    ) +
+    card(
+      'Job listings',
+      [...state.hub.admin.jobs]
+        .sort((a, b) => Number(b.flag) - Number(a.flag))
+        .map((j) =>
+          line(
+            `<details><summary>${j.flag ? '⚑ Review · ' : ''}${e(j.title)} · ${j.blocked ? 'Hidden' : 'Allowed'}</summary><p>${e(j.email)}</p><pre>${e(j.description)}</pre></details>`,
+            manageButton(j.blocked ? 'Unblock' : 'Block', 'block', j.id, !j.blocked),
+          ),
+        )
+        .join('') || '<p>No postings yet.</p>',
+    )
+  );
+}
+function supportPage() {
+  const a = state.hub.admin;
+  return (
+    intro('Complaints', 'Respond privately to reports and support requests.') +
+    `<div class="sh-stack" data-workbench>${
+      a.tickets
+        .map((t) =>
+          card(
+            e(t.email),
+            `<p>${e(t.details)}</p>${t.job_id ? '<strong>' + e(a.jobs.find((j) => j.id === t.job_id)?.title) + '</strong>' : ''}` +
+              shForm(
+                'reply',
+                field('Response', 'answer', t.answer, 'area', 'required maxlength="1200"'),
+                'Save response',
+                t.id,
+              ),
+            dateLabel(t.created, true),
+          ),
+        )
+        .join('') || empty('No reports', 'New messages will appear here.')
+    }</div>`
+  );
+}
+function logsPage() {
+  return (
+    intro('Activity log', 'Latest 150 recorded changes.') +
+    card(
+      'Audit trail',
+      state.hub.admin.audit
+        .map((a) => line(e(a.event) + '<p>' + e(a.email || 'System') + '</p>', dateLabel(a.created, true)))
+        .join('') || '<p>No activity recorded yet.</p>',
+    )
+  );
+}
+const suitePages = {
+  builder: builderPage,
+  career: careerPage,
+  mock: mockPage,
+  saved: savedPage,
+  settings: settingsPage,
+  compare: comparePage,
+  team: teamPage,
+  admin: adminPage,
+  users: userPage,
+  moderate: moderationPage,
+  support: supportPage,
+  logs: logsPage,
+};
+const totpInput = () =>
+  field('Authenticator code', 'code', '', 'text', 'inputmode="numeric" required pattern="[0-9]{6}"');
+Object.assign(toolHandlers, {
+  security: () =>
+    state.hub.profile.twoFactor
+      ? box(
+          'Disable two-factor authentication',
+          'Enter a fresh code.',
+          shForm('totp', totpInput(), 'Disable', 'disable'),
+        )
+      : box(
+          'Two-factor authentication',
+          'Confirm your password to generate a setup key.',
+          shForm(
+            'totp',
+            field('Current password', 'password', '', 'password', 'required'),
+            'Continue',
+            'start',
+          ),
+        ),
+  'delete-account': () =>
+    box(
+      'Delete account',
+      'This deletes live applications, profile data, uploaded files and any jobs you own. This cannot be undone.',
+      shForm(
+        'erase',
+        field('Current password', 'password', '', 'password', 'required') +
+          (state.hub.profile.twoFactor ? totpInput() : '') +
+          field('Type DELETE', 'confirm', '', 'text', 'required pattern="DELETE"'),
+        'Permanently delete account',
+      ),
+    ),
+  billing: async () => {
+    location.href = (await post('/billing')).url;
+  },
+  manage: (key) => {
+    const [action, id, value] = key.split('|');
+    if (action === 'plan' && value === '1')
+      return box(
+        'Grant Premium',
+        'Leave the end date blank for ongoing access.',
+        shForm(
+          'grant',
+          field('End date', 'until', '', 'date', 'min="' + stamp().slice(0, 10) + '"'),
+          'Grant access',
+          id,
+        ),
+      );
+    return manage({ action, id, value: value === '1' });
+  },
+});
+Object.assign(formHandlers, {
+  profile: async (data) => {
+    let logo = data.clear ? '' : state.hub.profile.logo || '';
+    if (data.image?.size) {
+      if (data.image.size > 112640 || !['image/png', 'image/jpeg'].includes(data.image.type))
+        throw Error('Choose a PNG or JPEG up to 110 KB.');
+      logo = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(data.image);
+      });
+    }
+    delete data.image;
+    const values = { ...data, logo, blind: !!data.blind };
+    if (demo) {
+      Object.assign(state.hub.profile, values);
+      if (role === 'recruiter')
+        for (const c of state.candidates) {
+          if (values.blind) {
+            c.realName ||= c.name;
+            c.name = 'Candidate ' + c.id.split('-').at(-1);
+            c.hiddenProfile ||= c.profile;
+            delete c.profile;
+          } else if (c.realName) {
+            c.name = c.realName;
+            c.profile = c.hiddenProfile;
+          }
+        }
+    } else await post('/profile', values);
+    await changed('Profile updated.');
+  },
+  totp: async (data, action) => {
+    const result = await post('/security/totp', { ...data, action });
+    if (result.secret)
+      return box(
+        'Add SmartHire to your authenticator',
+        'Enter this setup key manually in your authenticator app. Keep it private.',
+        '<code>' +
+          e(result.secret) +
+          '</code>' +
+          shForm('totp', totpInput(), 'Enable two-factor authentication', 'enable'),
+      );
+    await changed('Security updated.');
+  },
+  erase: async (data) => {
+    await post('/account/delete', data);
+    location.replace('/');
+  },
+  budget: (data) => manage({ ...data, action: 'budget' }),
+  reply: (data, id) => manage({ ...data, id, action: 'answer' }),
+  grant: (data, id) => manage({ ...data, id, action: 'plan', value: true }),
+});
+for (const type of ['dragover', 'dragleave', 'drop'])
+  document.addEventListener(type, (event) => {
+    const target = event.target.closest('.resume-picker');
+    if (!target) return;
+    event.preventDefault();
+    target.classList.toggle('sh-hover', type === 'dragover');
+    if (type !== 'drop') return;
+    const file = $sh('input[type=file]', target);
+    if (!file || file.disabled) return;
+    if (!file.multiple && event.dataTransfer.files.length > 1) return notify('Choose a single file.');
+    file.files = event.dataTransfer.files;
+    file.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+document.addEventListener('change', (event) => {
+  const f = event.target;
+  if (f.name !== 'resume' || f.type !== 'file' || role !== 'applicant') return;
+  const box = f.closest('.resume-picker');
+  box?.querySelector('.sh-preview')?.remove();
+  if (box && f.files[0])
+    box.insertAdjacentHTML(
+      'beforeend',
+      '<div class="sh-preview">' + tool('Preview extracted text', 'preview', '', 'text-button') + '</div>',
+    );
+});
+toolHandlers.preview = async (_, btn) => {
+  const parent = btn.closest('.resume-picker');
+  const data = new FormData();
+  data.set('resume', $sh('input[type=file]', parent).files[0]);
+  const res = await post('/tools/ats', data);
+  btn.parentElement.innerHTML = `<details open><summary>Preview extracted text</summary><pre>${e(res.preview)}</pre></details>`;
+};
+
+// Locale entries apply to interface text only. User documents and employer content retain their original language.
+const translations = {
+  Reset: 'دوبارہ شروع کریں',
+  'Sample data': 'نمونہ ڈیٹا',
+  'Explore open roles and upload your PDF or DOCX resume.':
+    'ملازمتیں دیکھیں اور پی ڈی ایف یا ورڈ میں اپنا سی وی اپ لوڈ کریں۔',
+  'Get a private resume review': 'اپنے سی وی کا نجی جائزہ لیں',
+  'Check your score, find gaps and practice interview questions before you apply.':
+    'درخواست دینے سے پہلے اپنے نمبر اور کمزوریاں دیکھیں اور انٹرویو کی مشق کریں۔',
+  'Review my resume': 'میرے سی وی کا جائزہ لیں',
+  'Get a private review and prepare for interviews before you apply.':
+    'درخواست دینے سے پہلے سی وی کا نجی جائزہ لیں اور انٹرویو کی تیاری کریں۔',
+  'Review against': 'جائزے کا معیار',
+  'General resume quality': 'سی وی کا عمومی معیار',
+  'A role I specify': 'اپنا عہدہ منتخب کریں',
+  'Drop a PDF or DOCX here · Maximum 5 MB': 'پی ڈی ایف یا ورڈ فائل یہاں ڈالیں، زیادہ سے زیادہ ۵ ایم بی',
+  'What you’ll get': 'آپ کو کیا ملے گا؟',
+  'A rating out of 100': '۱۰۰ میں سے آپ کے نمبر',
+  'Specific edits': 'بہتری کی تجاویز',
+  'An interview practice guide': 'انٹرویو کی مشق کے لیے رہنمائی',
+  'See how your writing and examples contribute to your score. Choose a target to check job requirements.':
+    'دیکھیں کہ آپ کی تحریر اور مثالوں سے نمبر کیسے بنتے ہیں۔ مطلوبہ ملازمت کے تقاضے بھی جانچیں۔',
+  'Find missing details, weak bullets and examples worth highlighting.':
+    'نامکمل تفصیلات، کمزور نکات اور نمایاں کرنے کے قابل مثالیں دیکھیں۔',
+  'Rehearse questions, check suggested answer structures and download your guide.':
+    'سوالات کی مشق کریں، جواب دینے کا طریقہ دیکھیں اور رہنما ڈاؤن لوڈ کریں۔',
+  'Use fictional data. This demo keeps results only on this page.':
+    'فرضی معلومات استعمال کریں۔ ڈیمو کے نتائج صرف اسی صفحے پر رہتے ہیں۔',
+  'Review your progress and prepare for each role.': 'اپنی پیش رفت دیکھیں اور ہر ملازمت کی تیاری کریں۔',
+  'Your applications will appear here': 'آپ کی درخواستیں یہاں نظر آئیں گی۔',
+  'Upload a resume for a role to get a rating and interview practice.':
+    'سی وی اپ لوڈ کرکے نمبر دیکھیں اور انٹرویو کی مشق کریں۔',
+  'Search jobs': 'ملازمتیں تلاش کریں',
+  'All locations': 'تمام مقامات',
+  'All work arrangements': 'تمام طریقہ ہائے کار',
+  'All employment types': 'ملازمت کی تمام اقسام',
+  'Entry level': 'ابتدائی سطح',
+  'All pages': 'تمام صفحات',
+  'Application details': 'درخواست کی تفصیلات',
+  'Submitted resume': 'جمع کردہ سی وی',
+  'View application': 'درخواست دیکھیں',
+  'View resume review': 'جائزہ دیکھیں',
+  'Download resume': 'سی وی ڈاؤن لوڈ کریں',
+  'See scoring breakdown': 'نمبروں کی تفصیل دیکھیں',
+  'Edit in resume builder': 'سی وی میں ترمیم کریں',
+  'Build a skills plan': 'مہارتوں کا منصوبہ بنائیں',
+  'Create a single-column resume and a matching cover letter.':
+    'ایک کالم کا سی وی اور درخواست کا خط تیار کریں۔',
+  'Work and projects · one example per line': 'کام اور منصوبے، ہر سطر میں ایک مثال',
+  'Use draft': 'مسودہ استعمال کریں',
+  'Resume PDF': 'سی وی کی پی ڈی ایف',
+  'Cover letter PDF': 'درخواست کی پی ڈی ایف',
+  'Your skills, separated by commas': 'اپنی مہارتیں کومے سے الگ کریں',
+  'Skills to develop': 'سیکھنے والی مہارتیں',
+  'Download plan': 'منصوبہ ڈاؤن لوڈ کریں',
+  'Manage your profile, privacy and plan.': 'اپنی پروفائل، رازداری اور رکنیت کا انتظام کریں۔',
+  'Practice in private. Your answers are never shown to a recruiter.':
+    'نجی طور پر مشق کریں۔ آپ کے جوابات ریکروٹر کو نہیں دکھائے جاتے۔',
+  'Role & files': 'عہدہ اور فائلیں',
+  'Job posting': 'ملازمت کا اشتہار',
+  'Analyze files': 'فائلوں کا جائزہ لیں',
+  'Side-by-side review': 'تقابلی جائزہ',
+  'Open review': 'جائزہ کھولیں',
+  'Evidence found': 'موجود شواہد',
+  'To verify': 'تصدیق درکار',
+  'Reviewer access': 'جائزہ لینے کی اجازت',
+  'Shared with me': 'میرے ساتھ اشتراک',
+  'Save limits': 'حدود محفوظ کریں',
+  'Job listings': 'ملازمتوں کی فہرست',
+  'Service usage': 'سروس کا استعمال',
+  'AI budget': 'اے آئی کا بجٹ',
+  'Open tickets': 'کھلی شکایات',
+  'Find your next role.': 'اپنی اگلی ملازمت تلاش کریں۔',
+  'Hire your next teammate.': 'اپنی ٹیم کے لیے بہترین ساتھی منتخب کریں۔',
+  'Students and applicants': 'طلبہ اور امیدوار',
+  Recruiters: 'بھرتی کرنے والے',
+  'Explore jobs, get resume feedback and practice for interviews.':
+    'ملازمت تلاش کریں، سی وی پر رائے لیں اور انٹرویو کی مشق کریں۔',
+  'Post jobs, review applications and manage your shortlist.':
+    'ملازمت کا اشتہار دیں، درخواستیں دیکھیں اور امیدوار منتخب کریں۔',
+  'Sign in to SmartHire': 'اسمارٹ ہائر میں سائن ان کریں',
+  'Your account opens your workspace automatically.': 'سائن ان کرنے پر آپ کا اپنا ڈیش بورڈ کھلے گا۔',
+  'Email address': 'ای میل',
+  Password: 'پاس ورڈ',
+  'Sign in': 'سائن ان',
+  'New to SmartHire?': 'پہلی بار یہاں آئے ہیں؟',
+  'Create an account': 'اکاؤنٹ بنائیں',
+  'Explore with sample data': 'مثالی ڈیٹا کے ساتھ آزمائیں',
+  'Applicant demo': 'امیدوار کا ڈیمو',
+  'Recruiter demo': 'ریکروٹر کا ڈیمو',
+  'Administrator demo': 'منتظم کا ڈیمو',
+  'Download application source': 'ایپ کا سورس کوڈ ڈاؤن لوڈ کریں',
+  'Privacy & terms': 'رازداری اور شرائط',
+  'Create your account': 'اپنا اکاؤنٹ بنائیں',
+  'Account type': 'اکاؤنٹ کی قسم',
+  Recruiter: 'ریکروٹر',
+  Applicant: 'امیدوار',
+  'Full name': 'پورا نام',
+  'Use at least 12 characters.': 'کم از کم ۱۲ حروف لکھیں۔',
+  'Create account': 'اکاؤنٹ بنائیں',
+  'Already registered?': 'پہلے سے اکاؤنٹ ہے؟',
+  'Recruiter invitation code': 'ریکروٹر کا دعوتی کوڈ',
+  'Sign out': 'سائن آؤٹ',
+  'Exit demo': 'ڈیمو بند کریں',
+  'Sample workspace': 'نمونہ',
+  'Quick search': 'فوری تلاش',
+  'Applicant workspace': 'امیدوار کا ڈیش بورڈ',
+  'Recruiter workspace': 'ریکروٹر کا ڈیش بورڈ',
+  'Administrator workspace': 'منتظم کا ڈیش بورڈ',
+  'My resume': 'میرا سی وی',
+  'Browse jobs': 'ملازمتیں تلاش کریں',
+  'My applications': 'میری درخواستیں',
+  'Resume builder': 'سی وی بنائیں',
+  'Career plan': 'کیریئر کا منصوبہ',
+  'Mock interview': 'انٹرویو کی مشق',
+  'Saved jobs': 'محفوظ ملازمتیں',
+  Settings: 'ترتیبات',
+  Overview: 'جائزہ',
+  'Job postings': 'اشتہارات',
+  Candidates: 'امیدوار',
+  Interviews: 'انٹرویوز',
+  'Compare resumes': 'سی وی کا موازنہ',
+  'Hiring team': 'بھرتی کی ٹیم',
+  Administration: 'انتظامیہ',
+  Accounts: 'اکاؤنٹس',
+  'Job moderation': 'اشتہارات کی جانچ',
+  Complaints: 'شکایات',
+  'Activity log': 'سرگرمیوں کا ریکارڈ',
+  'Hiring overview': 'بھرتی کا جائزہ',
+  'Post a job': 'اشتہار دیں',
+  'Job title': 'عہدہ',
+  Team: 'ٹیم',
+  'Required skills': 'مطلوبہ مہارتیں',
+  'Job description': 'ملازمت کی تفصیل',
+  'Draft description & skills': 'تفصیل اور مہارتوں کا مسودہ بنائیں',
+  'Post job': 'اشتہار شائع کریں',
+  Open: 'دستیاب',
+  Closed: 'بند',
+  'Upload resume': 'سی وی اپ لوڈ کریں',
+  Resume: 'سی وی',
+  'Apply now': 'درخواست دیں',
+  'Submit application': 'درخواست جمع کریں',
+  Save: 'محفوظ کریں',
+  Saved: 'محفوظ',
+  Report: 'رپورٹ کریں',
+  'Use sample resume': 'نمونہ استعمال کریں',
+  'Save and review': 'محفوظ اور جائزہ لیں',
+  'Save only': 'صرف محفوظ کریں',
+  'Review resume': 'سی وی کا جائزہ لیں',
+  'Resume rating': 'سی وی کے نمبر',
+  'Role match': 'ملازمت سے مطابقت',
+  'Start interview practice': 'انٹرویو کی مشق شروع کریں',
+  'Interview prep': 'انٹرویو کی تیاری',
+  'Resume review': 'سی وی کا جائزہ',
+  'How to improve your resume': 'اپنا سی وی کیسے بہتر بنائیں',
+  'Review another resume': 'دوسرا سی وی دیکھیں',
+  'Download guide': 'رہنما ڈاؤن لوڈ کریں',
+  'Answer guidance': 'جواب کے لیے رہنمائی',
+  'Mark as practiced': 'مشق مکمل ہوئی',
+  'Start mock interview': 'انٹرویو شروع کریں',
+  'Choose a role': 'عہدہ منتخب کریں',
+  'Interview for': 'ملازمت',
+  'Custom role': 'اپنا عہدہ',
+  'Focus skill': 'خاص مہارت',
+  'Your answer': 'آپ کا جواب',
+  'Review answer': 'جواب کا جائزہ',
+  'Next question': 'اگلا سوال',
+  'View report': 'رپورٹ دیکھیں',
+  'Download report': 'رپورٹ ڈاؤن لوڈ کریں',
+  'End session': 'مشق ختم کریں',
+  'Practice tips': 'مشق کے لیے تجاویز',
+  'How it works': 'طریقہ کار',
+  'Your experience': 'آپ کا تجربہ',
+  'Load example': 'نمونہ دیکھیں',
+  'Email or phone': 'ای میل یا فون',
+  'Target role': 'مطلوبہ عہدہ',
+  Company: 'کمپنی',
+  Skills: 'مہارتیں',
+  'Professional summary': 'پیشہ ورانہ تعارف',
+  Education: 'تعلیم',
+  'Why this company?': 'یہ کمپنی کیوں؟',
+  'Create drafts': 'مسودے بنائیں',
+  'Document preview': 'دستاویز کا پیش منظر',
+  'Cover letter': 'درخواست کا خط',
+  'Suggested rewrites': 'بہتر الفاظ کی تجاویز',
+  'Job recommendations': 'موزوں ملازمتیں',
+  'Find matching jobs': 'متعلقہ ملازمتیں تلاش کریں',
+  'Check resume': 'سی وی چیک کریں',
+  'Preview extracted text': 'متن دیکھیں',
+  'Build plan': 'منصوبہ بنائیں',
+  '90-day roadmap': '۹۰ دن کا منصوبہ',
+  'Schedule & notes': 'وقت اور نوٹس',
+  'Interview guide': 'انٹرویو کی رہنمائی',
+  'Interview preparation': 'انٹرویو کی تیاری',
+  'Save evaluation': 'جائزہ محفوظ کریں',
+  'Private note': 'نجی نوٹ',
+  'Save note': 'نوٹ محفوظ کریں',
+  'Interview scheduling': 'انٹرویو کا وقت',
+  'Schedule interview': 'انٹرویو طے کریں',
+  'Evaluation history': 'پچھلے جائزے',
+  'In review': 'زیر جائزہ',
+  Shortlisted: 'منتخب',
+  'On hold': 'زیر التوا',
+  Rejected: 'مسترد',
+  'Application timeline': 'درخواست کی تاریخ',
+  'My profile': 'میری پروفائل',
+  'Company profile': 'کمپنی کا تعارف',
+  'Profile completion': 'پروفائل کی تکمیل',
+  'Save profile': 'پروفائل محفوظ کریں',
+  'Account security': 'اکاؤنٹ کی حفاظت',
+  Location: 'مقام',
+  'Help & complaints': 'مدد اور شکایات',
+  'Send request': 'درخواست بھیجیں',
+  'Delete account': 'اکاؤنٹ حذف کریں',
+  Cancel: 'منسوخ',
+  Done: 'مکمل',
+  Notifications: 'اطلاعات',
+};
+let urdu = false;
+try {
+  urdu = localStorage.getItem('sh-locale') === 'ur';
+  document.documentElement.dataset.theme = localStorage.getItem('sh-theme') || 'day';
+} catch {}
+const originals = new WeakMap();
+function localize(root) {
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walk.nextNode())) {
+    if (
+      node.parentElement.closest(
+        'pre,textarea,script,style,code,.sh-paper,.job-description,.person,.tag,.sh-record pre',
+      )
+    )
+      continue;
+    const current = node.nodeValue.trim();
+    if (urdu && Object.hasOwn(translations, current)) {
+      originals.set(node, node.nodeValue);
+      node.nodeValue = node.nodeValue.replace(current, translations[current]);
+    } else if (!urdu && originals.has(node)) {
+      node.nodeValue = originals.get(node);
+      originals.delete(node);
+    }
+  }
+}
+function applyLocale() {
+  document.documentElement.lang = urdu ? 'ur' : 'en';
+  document.documentElement.dir = urdu ? 'rtl' : 'ltr';
+  localize(document.body);
+  if ($sh('.sh-find input'))
+    $sh('.sh-find input').placeholder = urdu ? 'ملازمتیں تلاش کریں' : 'Search by title, skill or company';
+  document.querySelectorAll('[data-tool=language]').forEach((b) => (b.textContent = urdu ? 'EN' : 'اردو'));
+}
+applyLocale();
+new MutationObserver((records) => {
+  if (urdu)
+    for (const record of records) for (const node of record.addedNodes) if (node.nodeType === 1) localize(node);
+}).observe(document.body, { childList: true, subtree: true });
+toolHandlers.language = () => {
+  urdu = !urdu;
+  applyLocale();
+  try {
+    localStorage.setItem('sh-locale', urdu ? 'ur' : 'en');
+  } catch {}
+};
+toolHandlers.theme = () => {
+  const root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === 'night' ? 'day' : 'night';
+  document
+    .querySelectorAll('[data-tool=theme]')
+    .forEach((b) => (b.innerHTML = icon(root.dataset.theme === 'night' ? 'sun' : 'moon-stars')));
+  drawChart();
+  try {
+    localStorage.setItem('sh-theme', root.dataset.theme);
+  } catch {}
+};
+
+toolHandlers.navigation = () =>
+  box(
+    'All pages',
+    '',
+    `<nav class="sh-all-pages">${currentNav()
+      .map(
+        ([key, label, glyph]) =>
+          `<a class="nav-link ${currentPage()[0] === key ? 'active' : ''}" href="#${key}">${icon(glyph)}${label}</a>`,
+      )
+      .join('')}</nav>`,
+  );
+document.addEventListener('click', (event) => {
+  if (event.target.closest('.sh-all-pages a')) dialog.close();
+});
+toolHandlers['from-review'] = () => {
+  const c = currentPrivateCandidate(),
+    p = c.profile;
+  const load = () => {
+    writer = {
+      fields: {
+        name: p.name || sessionInfo.user?.name,
+        contact: [...(p.emails || []), ...(p.phones || [])].join(' · ') || sessionInfo.user?.email,
+        skills: [...new Set([...(p.skills || []), ...c.skills])].join(', ').slice(0, 1000),
+        target: c.jobTitle === 'General resume review' ? '' : c.jobTitle,
+        work: [...(p.experience || []), ...(p.projects || [])].join('\n').slice(0, 4500),
+        education: (p.education || []).join(', ').slice(0, 1000),
+      },
+    };
+    go('builder');
+    notify('Check the extracted details before creating your drafts.');
+  };
+  if (writer) {
+    box(
+      'Replace current draft?',
+      'The builder already has a draft. Your uploaded file stays unchanged.',
+      '',
+      button('Keep draft', 'close') + tool('Import resume', 'import-draft', '', 'btn primary'),
+    );
+    toolHandlers['import-draft'] = () => {
+      dialog.close();
+      load();
+    };
+  } else load();
+};
+toolHandlers['from-gaps'] = () => {
+  const c = currentPrivateCandidate();
+  planned = {
+    target: c.jobTitle === 'General resume review' ? '' : c.jobTitle,
+    skills: (c.missing?.length ? c.missing : c.skills).join(', '),
+  };
+  go('career');
+  window.addEventListener(
+    'hashchange',
+    () => {
+      const form = $sh('[data-sh=roadmap]');
+      if (!form) return;
+      if (planned.skills && planned.target) form.requestSubmit();
+      form.scrollIntoView({ block: 'center' });
+    },
+    { once: true },
+  );
+};
+const jobQuery = { term: '', mode: '', type: '' };
+function openingFilters() {
+  return `<div class="sh-find"><label>${icon('search')}<input type="search" aria-label="Search jobs" placeholder="${urdu ? 'ملازمتیں تلاش کریں' : 'Search by title, skill or company'}" value="${e(jobQuery.term)}" name="term"></label>
+    <select name="mode" aria-label="Work arrangement">${option('', 'All work arrangements', jobQuery.mode)}${['Remote', 'Hybrid', 'On-site'].map((i) => option(i, i, jobQuery.mode)).join('')}</select>
+    <select name="type" aria-label="Employment type">${option('', 'All employment types', jobQuery.type)}${['Full-time', 'Part-time', 'Contract', 'Internship'].map((i) => option(i, i, jobQuery.type)).join('')}</select>
+    ${tool('Reset', 'reset-query', '', 'text-button')}</div><div class="sh-none" hidden>${empty('No matching jobs', 'Try a different keyword or clear filters.')}</div>`;
+}
+function filterOpenings() {
+  let count = 0;
+  for (const el of document.querySelectorAll('.jobs-grid [data-opening]')) {
+    const j = getJob(el.dataset.opening);
+    const company = state.hub.companies[j.id];
+    const haystack = [j.title, j.team, j.description, ...j.skills, company?.company, company?.location]
+      .join(' ')
+      .toLowerCase();
+    el.hidden = !(
+      haystack.includes(jobQuery.term.trim().toLowerCase()) &&
+      (!jobQuery.type || jobQuery.type === j.type) &&
+      (!jobQuery.mode || jobQuery.mode === j.mode)
+    );
+    if (!el.hidden) count++;
+  }
+  if ($sh('.sh-none')) $sh('.sh-none').hidden = !!count;
+}
+document.addEventListener('input', (ev) => {
+  if (ev.target.closest('.sh-find')) {
+    jobQuery[ev.target.name] = ev.target.value;
+    filterOpenings();
+  }
+});
+toolHandlers['reset-query'] = () => {
+  Object.assign(jobQuery, { term: '', mode: '', type: '' });
+  render();
+};

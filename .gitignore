@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+instance/
+*.pyc
+*.sqlite3*
+*.ctl
+
+# Source checkouts fetch these pinned files during the build.
+model/model_quint8_avx2.onnx
+model/tokenizer.json

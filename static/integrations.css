@@ -1,0 +1,234 @@
+.ai-panel {
+  --ai-tint: color-mix(in srgb, var(--accent) 8%, var(--paper));
+}
+.ai-grid,
+.ai-routes {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.ai-routes {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ai-panel fieldset {
+  border: 0;
+  display: grid;
+  padding: 0;
+  gap: 15px;
+  min-width: 0;
+}
+.ai-panel .field select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.ai-card-top,
+.ai-endpoint,
+.ai-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ai-card-top h3 {
+  font-size: 16px;
+}
+.ai-card-top small,
+.ai-group span {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ai-mark {
+  background: var(--ai-tint);
+  color: var(--accent);
+  font-size: 19px;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+}
+.ai-pill {
+  border-radius: 20px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 650;
+  display: inline-block;
+  background: var(--app);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  margin-left: auto;
+}
+.ai-pill.verified {
+  color: #11664e;
+  background: #e7f9ef;
+  border-color: #ccebdc;
+}
+.ai-group {
+  justify-content: space-between;
+  margin: 9px 0 15px;
+}
+.ai-group h2 {
+  font-size: 18px;
+}
+.ai-endpoint {
+  padding: 12px;
+  background: var(--app);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+.ai-endpoint code {
+  flex: 1 1 160px;
+  font-size: 12px;
+  user-select: all;
+}
+.ai-card details {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.ai-guide {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.ai-guide code {
+  font-size: 12px;
+}
+.ai-guide strong:not(:first-child) {
+  margin-top: 9px;
+}
+.ai-panel .ai-record {
+  display: block;
+}
+.ai-record summary {
+  line-height: 1.8;
+}
+.ai-record .ai-pill {
+  margin-inline-start: 6px;
+}
+.ai-record ol {
+  padding-inline-start: 18px;
+  font-size: 13px;
+  line-height: 1.65;
+  margin-top: 6px;
+}
+.ai-record li + li {
+  margin-top: 6px;
+}
+.ai-text {
+  white-space: pre-wrap;
+}
+.ai-panel .sh-line {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ai-panel .sh-line strong {
+  font-size: 13px;
+}
+.ai-panel .btn {
+  min-height: 38px;
+}
+@media (max-width: 1120px) {
+  .ai-routes {
+    grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  }
+}
+@media (max-width: 840px) {
+  .ai-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 480px) {
+  .ai-card {
+    padding: 17px;
+  }
+  .ai-panel .ai-pill {
+    margin: 0;
+  }
+  .ai-card-top {
+    gap: 9px;
+  }
+  .ai-record summary .ai-pill {
+    display: table;
+    margin-top: 6px;
+  }
+}
+
+.ai-first {
+  max-width: 590px;
+  margin: 5vh auto;
+  padding: 16px;
+}
+.ai-first h1 {
+  margin: 10px 0;
+  font-size: 27px;
+}
+.ai-first strong {
+  color: var(--accent);
+}
+.ai-first .form-error {
+  color: #ac374b;
+}
+.ai-first label {
+  line-height: 1.6;
+}
+.ai-first .sh-card > .btn {
+  justify-self: stretch;
+}
+.ai-connect {
+  background: linear-gradient(125deg, var(--paper) 48%, var(--ai-tint));
+}
+.ai-connect .ai-mark {
+  background: var(--accent);
+  color: white;
+}
+.ai-steps {
+  list-style: none;
+  counter-reset: step;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  gap: 14px;
+}
+.ai-steps li {
+  counter-increment: step;
+  position: relative;
+  padding: 16px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.ai-steps li::before {
+  content: counter(step);
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--accent-dark);
+  background: var(--ai-tint);
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  margin-bottom: 12px;
+}
+.ai-steps strong {
+  font-size: 14px;
+}
+@media (max-width: 850px) {
+  .ai-steps {
+    grid-template-columns: 1fr;
+  }
+  .ai-steps li {
+    padding-inline-start: 53px;
+  }
+  .ai-steps li::before {
+    position: absolute;
+    inset-inline-start: 15px;
+    top: 15px;
+  }
+}

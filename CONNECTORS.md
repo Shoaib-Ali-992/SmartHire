@@ -1,0 +1,84 @@
+# SmartHire with ChatGPT Business
+
+The SmartHire web app and the official Python MCP SDK share an HTTPS origin. The SDK serves stateless Streamable HTTP at **/mcp**. ChatGPT runs the model when a person asks it to use SmartHire. The private data stays in SmartHire until an authorized user invokes a tool or a separate automatic provider is explicitly enabled. Access through ChatGPT is subject to the workspace's controls and usage limits. No OpenAI model API key is required for the connector.
+
+## First deployment with a generated HTTPS address
+
+The included `render.yaml` defines a **fictional-data pilot**. It provisions one free Docker web service with a supervised worker and one free PostgreSQL database, both in Oregon. The database accepts private-network connections only. Public signup stays locked until the operator sets up the first account. Provider requests and their budget default to zero. Before approving, check the workspace, both compute plans and current pricing.
+
+1. Connect the repository to Render as a Blueprint using `main` and `render.yaml`. Use the URL under the web service in Render. The pilot derives its OAuth issuer from `RENDER_EXTERNAL_URL`. When using a custom hostname instead, set `SH_PUBLIC_URL` to the canonical HTTPS origin and start a new connection.
+2. In the web service's **Environment** page, reveal `SH_SETUP_CODE` privately. Open **/setup** at the service address. Enter the code, a dedicated administrator email and a new password. Leave the connector checkbox selected to enable ChatGPT, on-demand routing and the pending queue. The setup page closes on first use. Remove `SH_SETUP_CODE` in your host's environment after setup. Keep `SH_SECRET_KEY` and `SH_FILE_KEY` stable across deployments and back them up securely.
+3. Sign in as the SmartHire administrator. Set up two-factor authentication and open **Settings → AI integrations**. Check the MCP endpoint, then copy the URL. The initial status is **Awaiting verification**.
+4. Sign out before linking a personal role. Register a separate recruiter with the `SH_RECRUITER_INVITE` from the hosting dashboard, or an applicant without an invitation. Use fictional records for the pilot. Administrator credentials never authorize résumé tools.
+5. For a recruiter test, create an open position. In the applicant account, save a private PDF or DOCX and explicitly submit a copy to that position. A private review alone does not create a recruiter task.
+
+Free services can sleep after 15 idle minutes. Open the web service to wake it before connecting. The worker also stops during sleep. Free Render Postgres expires after **30 days** and storage is limited. Do not rely on this setup for permanent data, backups or continuous processing. Free web services restrict SMTP. Verify [current limits](https://render.com/docs/free), usage and billing before upgrading. Automatic deploys are off.
+
+## Link to ChatGPT
+
+1. As a ChatGPT Business owner or administrator, open [Plugins](https://chatgpt.com/plugins) and choose **+ → Add custom MCP server**. Use **SmartHire** as the name.
+2. Paste the public HTTPS URL from SmartHire, including `/mcp`. Select **OAuth** and dynamic client registration (DCR) if a registration choice appears. The public OAuth client uses PKCE with S256 and no client secret. Review the permissions and risk notice. Select **Create as a plugin**. A private preview link, loopback URL or demo server cannot be used here.
+3. Review the tool descriptions and test privately. When prompted, sign into SmartHire as an applicant or recruiter. Review the email and role on the consent page. You can restrict access to reads. Grant write access only for saving drafts or managing tasks.
+4. In a new chat, choose SmartHire and ask “List the jobs I own using SmartHire” as a recruiter or “Read my SmartHire profile” as an applicant. Approve only the intended tools. In SmartHire, run **Test connection**. The connector status requires recent authenticated tool use and a valid access grant. Metadata discovery by itself cannot mark it connected.
+5. The Business owner or admin can publish the reviewed plugin to eligible members. Each member links a separate SmartHire account. External job seekers do not receive your Business subscription. Keep local coaching available for people without connector access.
+6. Users can revoke individual grants under **AI workspace → Linked accounts**. An administrator can disable the integration and revoke all of its grants. Disconnect also clears registrations, so re-register the plugin on the next connection.
+
+### Recruiter prompt
+
+> Use SmartHire to find my Software Engineer job. List its pending tasks one page at a time. Claim one task, read its submitted job requirements and résumé, and summarize only job-related evidence. Separate relevant skills from skills needing verification. Suggest truthful improvements and prepare ten interview questions. Save the draft with save_task_result and mark the task completed. If a result already exists, complete the task without regenerating it. If the document cannot be read, flag the task as unreadable. Do not decide whom to hire. Stop after three applications and report progress.
+
+### Applicant prompt
+
+> Read my private SmartHire résumé. Identify strengths and gaps in the evidence, suggest improvements without inventing achievements, and prepare five interview questions with a practice plan. Save private feedback, an improved draft and the preparation guide in SmartHire.
+
+Review outputs under **AI workspace**. Mark a draft reviewed or in need of revision. Copying a draft leaves the uploaded file untouched. A human handles all application status changes in the existing recruiter workspace.
+
+## Operator checks
+
+Run from the repository root after installing the dependencies in the README.
+
+```sh
+python prepare_model.py
+python -m unittest discover -s tests -v
+python verify_https.py
+python check_connector.py https://your-host.example
+```
+
+The HTTPS test needs OpenSSL and a local loopback socket. It uses generated certificates and fictional users, and never contacts a model provider. The public checker needs the actual HTTPS origin. It verifies metadata, TLS, the 401 challenge and tool discovery without credentials. Complete a live read in ChatGPT to verify the account connection.
+
+For your own infrastructure, use the web and worker services in `compose.yml` and optionally `compose.postgres.yml`. The web command must run `asgi:app`. The legacy WSGI entry point is still available to Flask CLI commands. Set `SH_SECRET_KEY`, `SH_FILE_KEY`, `SH_DATABASE`, `SH_RECRUITER_INVITE`, `SH_PUBLIC_URL` and `SH_TRUSTED_HOSTS`. Keep `SH_DEMO_ENABLED=0` and `SH_DEVELOPMENT=0`. Use the CLI to create an admin or generate `SH_SETUP_CODE` with at least 32 random bytes for an empty database. Existing installs use their existing administrator and settings.
+
+Terminate TLS at a trusted proxy. Forward the original Host, replace X-Forwarded-Proto and X-Forwarded-For, and keep the upstream inaccessible from the public internet. Set `SH_BEHIND_PROXY=1` for a single trusted hop. Forward Authorization and allow POSTs to `/mcp`. Disable logging of request bodies, cookies, authorization headers, OAuth codes and query strings. Apply edge request size and rate limits. Allow file uploads up to the app's 5 MB limit plus multipart overhead.
+
+| Public path | Expected behavior |
+| --- | --- |
+| `/healthz` | App and database respond |
+| `/.well-known/oauth-protected-resource/mcp` | Canonical resource and issuer |
+| `/.well-known/oauth-authorization-server` | Issuer, scopes, registration, token and authorization endpoints |
+| `/oauth/register` | DCR for the exact ChatGPT callback |
+| `/oauth/authorize` | First-party sign-in and consent |
+| `/oauth/token` and `/oauth/revoke` | Code exchange, rotating refresh and revocation |
+| `/mcp` | Discovery without personal records, authenticated tools over HTTP POST |
+
+If registration fails, verify the exact issuer and the callback `https://chatgpt.com/connector_platform_oauth_redirect`. Authorization responses include `iss`. Unexpected callback URLs are rejected. Check DCR settings before changing the server. Do not use wildcard callbacks. For a 401, sign in again and check the resource URL. For 404, check demo mode, public URL, file key and connector enablement. A 405 for an authenticated GET is expected on this POST-only server.
+
+## Processing and cost controls
+
+- **Connector** keeps local evidence checks and adds user-initiated drafts. A pending entry does not start ChatGPT. The queue switch controls new submissions. Recruiters can also enqueue eligible earlier applications.
+- **Local** runs bundled MiniLM or rules on the server. To use your own Ollama instance, configure `OLLAMA_URL` and `OLLAMA_MODEL` on both services. Pull an appropriate local model on that host, disable cloud execution, keep the network private and use **Test connection**. Compute, storage and electricity are still required.
+- **API** requires `SH_EXTERNAL_AI=1`, server credentials, an enabled provider and cost acknowledgment when saving the chosen routes. Configure `OPENAI_API_KEY` and `OPENAI_MODEL`, `GEMINI_API_KEY` and `GEMINI_MODEL`, `GROQ_API_KEY` and `GROQ_MODEL` or `SH_CUSTOM_URL`, `SH_CUSTOM_API_KEY` and `SH_CUSTOM_MODEL`. The custom endpoint must support HTTPS OpenAI-style model lookup and JSON chat completions. The administrator can set independent routes for private coaching, application analysis and recruiter interview questions. `SH_AI_DAILY_LIMIT` is a request count per provider, subject to administrator overrides. Use the provider's own budget controls as well. An API failure preserves local results. No automatic switch to another paid provider is configured.
+- **Meta Muse** is gated. First confirm which provider owns the subscription and whether the deployment, region and hiring use case are eligible. Apply through the [Muse Connector Platform](https://platform.muse.ai/docs). Only use client metadata, redirect and JWKS addresses supplied for a verified review or approved deployment. Configure `SH_MUSE_CLIENT_ID`, `SH_MUSE_REDIRECT`, `SH_MUSE_JWKS` and `SH_MUSE_REVIEW=1`. Enable Muse in Settings. The signed-in Poppy bridge offers `/.well-known/poppy.json` and authenticated MCP tools. The client must use a signed assertion, PKCE and the MCP resource. Local fixture testing does not establish Muse approval or the ability to spend a personal token balance.
+
+## Security and data lifecycle
+
+- Permissions are derived from the SmartHire grant and current account, with ownership checked on each call. Team sharing does not grant connector access to files. Blind screening suppresses free text for recruiter résumé reads. The anonymous catalog describes the tools but contains no candidate data.
+- Access tokens expire in 15 minutes. Refresh grants last up to 30 days and rotate. Password changes, suspension, revocation and deactivation invalidate access. Keep the hosting secrets private. Never paste passwords, setup codes, session cookies or API keys into a chat.
+- Input and result fields are bounded. Résumé text is untrusted evidence. Detected contacts and obvious prompt directives are filtered, but filtering is imperfect. Review the evidence and tool permissions before sharing. Do not infer sensitive traits, treat gaps as proof of missing ability, or automate hiring decisions.
+- `ai_results` stores owner, applicant, optional job, versioned résumé reference, provider, mode, category, encrypted structured payload, generation time and review history fields. Fields include summaries, skills, verification gaps, suggestions and interview prompts. `ai_tasks` uses one row per submission version. A claim expires in 15 minutes. Failed work can be retried. A saved result is protected against duplicate writes. Reads use bounded cursor pages. Actor and action audits exclude document text and token values.
+- Replacing a private file removes the old drafts and retains version metadata. Withdrawal removes the submission's queue and results. On the pilot, the worker expires original files and linked AI drafts after 14 days when running. Legacy analysis and event records can remain. Deletion cannot recall copies already shared with a third party.
+- Back up the existing database and encryption key before migration. Startup adds tables and a default submission version. Test restoration, concurrency and access isolation on a staging copy. For rollback, restore the previous code and matching database snapshot together. Review retention, lawful basis for sharing, secure backups, monitoring, incident response, accessibility and model bias with qualified reviewers before commercial deployment.
+
+## Official references
+
+[ChatGPT custom MCP setup](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) · [OAuth for ChatGPT](https://developers.openai.com/plugins/build/auth) · [MCP authorization](https://modelcontextprotocol.io/specification/latest/basic/authorization) · [Poppy protocol](https://personalagentprotocol.org/docs/1.0/spec.md) · [Ollama](https://docs.ollama.com/api/chat) · [Render Blueprints](https://render.com/docs/blueprint-spec)
+

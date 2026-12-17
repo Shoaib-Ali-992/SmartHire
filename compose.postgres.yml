@@ -1,0 +1,28 @@
+# Optional second Compose file. Use with compose.yml and a URL-safe POSTGRES_PASSWORD.
+services:
+  database:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: smarthire
+      POSTGRES_DB: smarthire
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a random URL-safe PostgreSQL password}
+    volumes:
+      - smarthire-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U smarthire -d smarthire"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+  web:
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      SH_DATABASE: postgresql://smarthire:${POSTGRES_PASSWORD}@database:5432/smarthire
+  worker:
+    environment:
+      SH_DATABASE: postgresql://smarthire:${POSTGRES_PASSWORD}@database:5432/smarthire
+volumes:
+  smarthire-pg:
+

@@ -1,0 +1,43 @@
+# Fictional data pilot. Free Render Postgres expires after 30 days.
+services:
+  - type: web
+    name: smarthire
+    runtime: docker
+    region: oregon
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerCommand: python hosted.py
+    healthCheckPath: /healthz
+    autoDeployTrigger: "off"
+    envVars:
+      - key: SH_DATABASE
+        fromDatabase:
+          name: smarthire-db
+          property: connectionString
+      - key: SH_SECRET_KEY
+        generateValue: true
+      - key: SH_FILE_KEY
+        generateValue: true
+      - key: SH_RECRUITER_INVITE
+        generateValue: true
+      - key: SH_SETUP_CODE
+        generateValue: true
+      - key: SH_EXTERNAL_AI
+        value: "0"
+      - key: SH_LOCAL_AI
+        value: "1"
+      - key: SH_AI_DAILY_LIMIT
+        value: "0"
+      - key: SH_RESUME_RETENTION_DAYS
+        value: "14"
+      - key: SH_BEHIND_PROXY
+        value: "1"
+      - key: SH_DEMO_ENABLED
+        value: "0"
+databases:
+  - name: smarthire-db
+    region: oregon
+    plan: free
+    postgresMajorVersion: "15"
+    ipAllowList: []
+

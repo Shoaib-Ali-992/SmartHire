@@ -1,0 +1,47 @@
+"""Additive connector schema for SQLite and PostgreSQL."""
+
+SQL = """
+CREATE TABLE IF NOT EXISTS ai_settings (
+ name TEXT PRIMARY KEY, value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_events (
+ id TEXT PRIMARY KEY, provider TEXT NOT NULL, success INTEGER NOT NULL, event TEXT NOT NULL, created TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ai_events_lookup ON ai_events(provider,created);
+CREATE TABLE IF NOT EXISTS ai_clients (
+ id TEXT PRIMARY KEY, redirect TEXT NOT NULL, created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_grants (
+ id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES ai_clients(id) ON DELETE CASCADE,
+ owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL, auth_version INTEGER NOT NULL,
+ provider TEXT NOT NULL, scopes TEXT NOT NULL, challenge TEXT, code_hash TEXT UNIQUE, expires INTEGER NOT NULL, verified_at TEXT,
+ access_hash TEXT UNIQUE, refresh_hash TEXT UNIQUE, valid_until INTEGER NOT NULL, issuer TEXT NOT NULL, created TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_assertions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ai_replays (
+ token_hash TEXT PRIMARY KEY, grant_id TEXT REFERENCES ai_grants(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS ai_versions (
+ owner TEXT REFERENCES private_resumes(applicant_id) ON DELETE CASCADE, revision TEXT PRIMARY KEY,
+ uploaded TEXT NOT NULL, kind TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_results (
+ id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ applicant_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ job_id TEXT REFERENCES jobs(id) ON DELETE SET NULL,
+ application_id TEXT REFERENCES applications(id) ON DELETE CASCADE,
+ private_owner TEXT REFERENCES private_resumes(applicant_id) ON DELETE CASCADE,
+ resume_id TEXT NOT NULL, resume_version TEXT NOT NULL, provider TEXT NOT NULL, mode TEXT NOT NULL, category TEXT NOT NULL,
+ payload BLOB NOT NULL, fingerprint TEXT UNIQUE NOT NULL, generated TEXT NOT NULL, review_status TEXT NOT NULL DEFAULT 'Pending review',
+ reviewed_by TEXT REFERENCES users(id) ON DELETE SET NULL, reviewed_at TEXT,
+ CHECK ((private_owner IS NULL) <> (application_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS ai_results_lookup ON ai_results(owner,generated);
+CREATE TABLE IF NOT EXISTS ai_tasks (
+ id TEXT PRIMARY KEY, application_id TEXT NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+ resume_version INTEGER NOT NULL, status TEXT NOT NULL, lease_hash TEXT, lease_owner TEXT, lease_until INTEGER DEFAULT 0,
+ result_id TEXT UNIQUE REFERENCES ai_results(id) ON DELETE SET NULL, issue TEXT, created TEXT NOT NULL,
+ updated TEXT NOT NULL, UNIQUE(application_id,resume_version)
+);
+CREATE INDEX IF NOT EXISTS ai_tasks_lookup ON ai_tasks(status,lease_until,id);
+"""
