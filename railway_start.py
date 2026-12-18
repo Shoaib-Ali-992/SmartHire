@@ -1,0 +1,84 @@
+"""Run a single, low-memory SmartHire pilot on a persistent Railway volume."""
+
+import os
+from pathlib import Path
+import re
+
+from hosted import supervise
+
+
+def configured(env):
+    domain = env.get("RAILWAY_PUBLIC_DOMAIN", "").lower()
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.up\.railway\.app", domain):
+        raise SystemExit("Generate the Railway HTTPS domain before deploying.")
+    if env.get("RAILWAY_VOLUME_MOUNT_PATH") != "/data":
+        raise SystemExit("Attach a persistent Railway volume at /data before deploying.")
+    names = ("SH_SECRET_KEY", "SH_FILE_KEY", "SH_SETUP_CODE", "SH_RECRUITER_INVITE")
+    keys = {name: env.get(name, "") for name in names}
+    if len(set(keys.values())) != len(keys) or any(
+        not re.fullmatch(r"[a-zA-Z0-9_-]{43}", value) for value in keys.values()
+    ):
+        raise SystemExit("Set four independent URL-safe 32-byte secrets in Railway variables.")
+    port = env.get("PORT", "3000")
+    if not re.fullmatch(r"[1-9][0-9]{3,4}", port) or not 1024 <= int(port) <= 65535:
+        raise SystemExit("Choose a valid unprivileged Railway port.")
+    return {
+        **keys,
+        "SH_DATABASE": "/data/smarthire/smarthire.sqlite3",
+        "SH_DEPLOYMENT": "railway",
+        "SH_TRUSTED_HOSTS": domain + ",healthcheck.railway.app,127.0.0.1,localhost",
+        "SH_PUBLIC_URL": "https://" + domain,
+        "SH_BEHIND_PROXY": "1",
+        "SH_LOCAL_AI": "1",
+        "SH_EXTERNAL_AI": "0",
+        "SH_AI_DAILY_LIMIT": "0",
+        "SH_RESUME_RETENTION_DAYS": "7",
+        "SH_DEMO_ENABLED": "0",
+        "SH_DEVELOPMENT": "0",
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1",
+        "TOKENIZERS_PARALLELISM": "false",
+        "PORT": port,
+    }
+
+
+def prepare_volume():
+    root = Path("/data")
+    # A Docker image can contain an empty /data even without the persistent disk.
+    mounts = Path("/proc/self/mountinfo")
+    mounted = root.is_mount() or (
+        mounts.exists() and any(
+            line.split()[4] == str(root) for line in mounts.read_text().splitlines()
+        )
+    )
+    if root.is_symlink() or not mounted:
+        raise SystemExit("No volume mounted at /data. Refusing to use ephemeral storage.")
+    store = root / "smarthire"
+    os.umask(0o077)
+    store.mkdir(mode=0o700, exist_ok=True)
+    if store.is_symlink() or not store.is_dir():
+        raise SystemExit("Invalid application storage directory.")
+    # Some volumes start with root ownership. Grant only our subdirectory.
+    if os.geteuid() == 0:
+        os.chown(store, 10001, 10001, follow_symlinks=False)
+        os.setgroups([])
+        os.setgid(10001)
+        os.setuid(10001)
+    if os.geteuid() != 10001 or not os.access(store, os.R_OK | os.W_OK | os.X_OK):
+        raise SystemExit("Check the volume permissions for the SmartHire service account.")
+    store.chmod(0o700)
+
+
+def main():
+    settings = configured(os.environ)
+    prepare_volume()
+    keep = {k: v for k, v in os.environ.items() if k in (
+        "PATH", "LANG", "PYTHONDONTWRITEBYTECODE", "PYTHONUNBUFFERED", "TZ", "TMPDIR"
+    )}
+    os.environ.clear()
+    os.environ.update(keep, **settings)
+    supervise()
+
+
+if __name__ == "__main__":
+    main()

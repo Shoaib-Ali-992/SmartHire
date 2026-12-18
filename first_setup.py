@@ -23,6 +23,7 @@ PAGE = """<!doctype html>
 <input type="hidden" name="nonce" value="{{nonce}}">
 <label class="field">One-time setup code<input name="code" type="password" autocomplete="off" maxlength="240" required>
 {% if codespace %}<small>In the private Codespaces terminal, run <code>python pilot.py info</code> for the Operator code. You can also complete setup entirely in the terminal with <code>python pilot.py setup</code>. Use fictional records only.</small>
+{% elif railway %}<small>Use the private SH_SETUP_CODE for this Railway service. Keep the code private and use fictional records only.</small>
 {% else %}<small>Use SH_SETUP_CODE from your server's environment. On Render, open the web service and select Environment. Keep the code private.</small>{% endif %}</label>
 <label class="field">Administrator email<input type="email" name="email" required maxlength="254" autocomplete="username"></label>
 <label class="field">New password<input type="password" autocomplete="new-password" name="password" required minlength="12" maxlength="128"></label>
@@ -30,7 +31,7 @@ PAGE = """<!doctype html>
 <label class="sh-check"><input type="checkbox" name="chatgpt" value="yes" checked> Enable the ChatGPT MCP endpoint and queue new applications</label>
 <p>Applicants and recruiters link their own accounts separately. Only a user request in ChatGPT starts a connector review. Local checks continue on this server.</p>
 <button class="btn primary" type="submit">Create administrator</button></form>
-<small>After setup, sign in and enable two-factor authentication in Settings. {% if codespace %}Keep port 3000 private until you are ready to test the connector.{% else %}Remove SH_SETUP_CODE from your hosting environment.{% endif %}</small>
+<small>After setup, sign in and enable two-factor authentication in Settings. {% if codespace %}Keep port 3000 private until you are ready to test the connector.{% elif railway %}Your setup code cannot be used again on this database.{% else %}Remove SH_SETUP_CODE from your hosting environment.{% endif %}</small>
 </main></body></html>"""
 
 
@@ -94,6 +95,7 @@ def setup(app, db, account, limit):
                 render_template_string(
                     PAGE, nonce=session["setup_nonce"], error=error,
                     codespace=os.getenv("CODESPACES") == "true",
+                    railway=os.getenv("SH_DEPLOYMENT") == "railway",
                 ),
                 status,
                 {"Cache-Control": "no-store"},

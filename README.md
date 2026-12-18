@@ -10,7 +10,7 @@ Use the smallest available machine and check your personal [included usage](http
 
 ## Connect ChatGPT Business
 
-Start with [the connector and hosting guide](CONNECTORS.md). The Render pilot uses a generated HTTPS address, an operator-only setup page and PostgreSQL. The included Docker Compose configuration is also available for a server you control. Review local AI and operator access before using real data.
+Start with the [Railway Free pilot](CONNECTORS.md#railway-free-pilot) or the [connector and hosting guide](CONNECTORS.md). The Render pilot uses a generated HTTPS address, an operator-only setup page and PostgreSQL. The included Docker Compose configuration is also available for a server you control. Review local AI and operator access before using real data.
 
 ## Account access
 

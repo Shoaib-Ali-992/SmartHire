@@ -2,6 +2,17 @@
 
 The SmartHire web app and the official Python MCP SDK share an HTTPS origin. The SDK serves stateless Streamable HTTP at **/mcp**. ChatGPT runs the model when a person asks it to use SmartHire. The private data stays in SmartHire until an authorized user invokes a tool or a separate automatic provider is explicitly enabled. Access through ChatGPT is subject to the workspace's controls and usage limits. No OpenAI model API key is required for the connector.
 
+## Railway Free pilot
+
+Use an eligible Free workspace or a no-charge trial only. The [Railway Free plan](https://docs.railway.com/pricing/free-trial) has resource credits, a storage limit and idle sleep. Services can stop after credits expire. Trial accounts may need to switch to Free at the end of the trial. Use fictional data and a single app replica. The free setup is for testing and project demonstrations.
+
+1. Connect this repository and select the root `railway.json`. Use the production environment of a dedicated test project. Keep automatic deploys off if you want to review source revisions before they go live.
+2. Attach a persistent volume at `/data` and generate one Railway HTTPS domain for the web service. Set `PORT=3000` and choose that target port. The service reads `RAILWAY_PUBLIC_DOMAIN` and `RAILWAY_VOLUME_MOUNT_PATH` automatically.
+3. Set independent, randomly generated values for `SH_SECRET_KEY`, `SH_FILE_KEY`, `SH_SETUP_CODE` and `SH_RECRUITER_INVITE`. Generate each using 32 random bytes encoded as URL-safe Base64 without padding (43 characters). Set private values in Railway only. Keep the signing and file keys stable and backed up separately from the database. The operator code becomes unusable after setup on this database. Leave all four variables present on restarts.
+4. For a root-owned Railway volume set `RAILWAY_RUN_UID=0` with the supplied startup command. The launcher grants access to its own data subdirectory, drops privileges to UID 10001 and only then starts the web service and worker. It refuses a missing volume, unsupported origin or invalid keys. It runs the existing application and local model with external model APIs disabled.
+5. After the service is healthy, open `/setup` over HTTPS. Enter the private operator code and set a unique administrator password. Leave the ChatGPT checkbox selected. Enable two-factor authentication and test the public origin with `check_connector.py`. Link an applicant or recruiter using [Link to ChatGPT](#link-to-chatgpt). The connector requires a successful authenticated call for live status.
+6. File expiry is seven days, processed by the worker when running. A sleeping service pauses work. Monitor disk usage as the database contains uploads and activity history. Set up separate backups, monitoring, retention, security review and adequate capacity before any commercial use.
+
 ## GitHub Codespaces pilot
 
 1. Open [the Codespace creation page](https://codespaces.new/Shoaib-Ali-992/SmartHire). Check the remaining included compute and storage on your personal GitHub account. Do not enable paid overages. Choose the smallest machine and wait for setup. The container installs dependencies, downloads the pinned local model, and starts a separate SQLite database, web server and worker.

@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import ssl
 from urllib.parse import urlsplit
 
 import httpx
@@ -30,15 +31,17 @@ async def probe(origin, context=True):
     )
     url = root + "/mcp"
     async with httpx.AsyncClient(
-        verify=context,
+        verify=ssl.create_default_context() if context is True else context,
         follow_redirects=False,
-        trust_env=False,
+        trust_env=parsed.hostname not in {"localhost", "127.0.0.1", "::1"},
         timeout=90,
         headers={"Connection": "close"},
     ) as client:
         health = await client.get(root + "/healthz")
+        expect(not health.is_redirect, "The host redirects health checks. Verify public port and domain access.")
         expect(
-            health.status_code == 200 and health.json().get("status") == "ok",
+            health.status_code == 200 and "application/json" in health.headers.get("content-type", "")
+            and health.json().get("status") == "ok",
             "SmartHire health check failed.",
         )
         resource = await client.get(root + "/.well-known/oauth-protected-resource/mcp")
