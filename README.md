@@ -1,6 +1,12 @@
 # SmartHire
 
+[اردو میں مکمل سیٹ اپ](START-UR.md)
+
 SmartHire is a hiring workspace for small teams. Recruiters post roles, review ranked applications, access resumes submitted to their own jobs, shortlist candidates, and prepare interviews. Applicants can browse jobs, submit PDF or DOCX resumes, view role-specific feedback, and track or withdraw an application.
+
+[Open the SmartHire pilot in GitHub Codespaces](https://codespaces.new/Shoaib-Ali-992/SmartHire)
+
+Use the smallest available machine and check your personal [included usage](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces) before creating it. Use fictional data only. See [the setup steps](CONNECTORS.md#github-codespaces-pilot).
 
 ## Connect ChatGPT Business
 

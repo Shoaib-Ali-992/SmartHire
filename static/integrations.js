@@ -81,7 +81,7 @@ function connectorSetup(data) {
   const ready = !demo && chat.enabled && chat.configured && data.endpoint;
   const copy = ready ? tool('Copy MCP URL', 'ai-copy', 'copy', 'btn primary', data.endpoint) : '';
   const note = demo
-    ? 'This private demo cannot receive requests from ChatGPT. Follow the steps below on your own HTTPS deployment.'
+    ? 'This private preview cannot receive ChatGPT requests. For a trial, check your included GitHub usage before creating a Codespace. Use only fictional data. In its terminal, run python pilot.py info for setup instructions.'
     : linked
       ? 'An authorized SmartHire tool call succeeded. Each user signs in separately.'
       : ready
@@ -101,6 +101,9 @@ function connectorSetup(data) {
       <li><strong>Verify a read</strong><p>Link a recruiter or applicant account and request a read in ChatGPT. Then test the connection here.</p></li>
     </ol>
     ${actionRow(
+      demo
+        ? '<a class="btn primary" target="_blank" rel="noopener noreferrer" href="https://codespaces.new/Shoaib-Ali-992/SmartHire">Open GitHub Codespaces ↗</a>'
+        : '',
       `<a class="btn secondary" href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">Open ChatGPT Plugins ${icon('box-arrow-up-right')}</a>`,
       ready ? tool('Test connection', 'ai-test', 'activity', 'btn secondary', 'chatgpt') : '',
       `<a class="text-button" href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt" target="_blank" rel="noopener noreferrer">Official instructions ↗</a>`,

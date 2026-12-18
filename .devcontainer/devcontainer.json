@@ -1,0 +1,10 @@
+{
+  "name": "SmartHire connector pilot",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": { "label": "SmartHire", "onAutoForward": "notify", "protocol": "http" }
+  },
+  "postCreateCommand": "bash .devcontainer/install.sh",
+  "postStartCommand": "bash .devcontainer/start.sh"
+}

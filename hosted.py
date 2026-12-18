@@ -30,6 +30,10 @@ def configure():
 
 def main():
     configure()
+    supervise()
+
+
+def supervise(target="asgi:app", bind="0.0.0.0"):
     children = []
 
     def stop(*_):
@@ -44,9 +48,9 @@ def main():
                     sys.executable,
                     "-m",
                     "uvicorn",
-                    "asgi:app",
+                    target,
                     "--host",
-                    "0.0.0.0",
+                    bind,
                     "--port",
                     str(int(os.getenv("PORT", "3000"))),
                     "--no-access-log",

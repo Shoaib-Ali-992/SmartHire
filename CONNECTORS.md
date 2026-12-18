@@ -2,6 +2,14 @@
 
 The SmartHire web app and the official Python MCP SDK share an HTTPS origin. The SDK serves stateless Streamable HTTP at **/mcp**. ChatGPT runs the model when a person asks it to use SmartHire. The private data stays in SmartHire until an authorized user invokes a tool or a separate automatic provider is explicitly enabled. Access through ChatGPT is subject to the workspace's controls and usage limits. No OpenAI model API key is required for the connector.
 
+## GitHub Codespaces pilot
+
+1. Open [the Codespace creation page](https://codespaces.new/Shoaib-Ali-992/SmartHire). Check the remaining included compute and storage on your personal GitHub account. Do not enable paid overages. Choose the smallest machine and wait for setup. The container installs dependencies, downloads the pinned local model, and starts a separate SQLite database, web server and worker.
+2. In your private terminal run `python pilot.py info`. Keep the codes private. Open the displayed setup link in your browser while signed into GitHub. Use the operator code for the administrator, and the recruiter invitation for a separate recruiter account. If a start command was interrupted, run `bash .devcontainer/start.sh`.
+3. Keep the port private until you have finished setting up the administrator. For a live ChatGPT test use **Ports → 3000 → Port Visibility → Public** if your GitHub policy permits it. Keep HTTP as the forwarding protocol. GitHub provides the external HTTPS origin. Anyone can reach the sign-in and registration pages while the port is public. Never upload real records.
+4. Run `.venv/bin/python check_connector.py https://YOUR-CODESPACE-3000.app.github.dev` using your own origin. The command checks the endpoint through the forwarding service. Follow [Link to ChatGPT](#link-to-chatgpt). If the port serves a GitHub sign-in or interstitial page, the public connection cannot work until the forwarding restriction is resolved.
+5. Return the port to private when done. Revoke the test grant. Stop the Codespace to end compute usage and delete it when finished to stop storage usage. The URL works only when that Codespace is running and the port is reachable. Do not commit the instance directory. This development option is separate from Render.
+
 ## First deployment with a generated HTTPS address
 
 The included `render.yaml` defines a **fictional-data pilot**. It provisions one free Docker web service with a supervised worker and one free PostgreSQL database, both in Oregon. The database accepts private-network connections only. Public signup stays locked until the operator sets up the first account. Provider requests and their budget default to zero. Before approving, check the workspace, both compute plans and current pricing.

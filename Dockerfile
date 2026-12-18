@@ -11,12 +11,8 @@ RUN apt-get update \
     && chown smarthire:smarthire /data
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY --chmod=0444 prepare_model.py ./
-COPY --chmod=0444 model/* ./model/
-RUN python prepare_model.py
-COPY --chmod=0444 *.py ./
-COPY static ./static
-RUN chmod -R a+rX /app/static /app/model
+COPY . ./
+RUN python prepare_model.py && chmod -R a+rX /app
 USER smarthire
 EXPOSE 3000
 CMD ["uvicorn", "asgi:app", "--host", "0.0.0.0", "--port", "3000", "--workers", "2", "--no-access-log", "--no-proxy-headers", "--timeout-graceful-shutdown", "15"]
