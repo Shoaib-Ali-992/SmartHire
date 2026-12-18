@@ -15,12 +15,55 @@ def host():
     return name + "-3000.app.github.dev"
 
 
+def setup_terminal(database, hostname):
+    """The Codespace owner can initialize the same empty database without copying codes."""
+    if not all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr)):
+        raise SystemExit("Run setup in the private, interactive Codespaces terminal.")
+    if not database.is_file() or not (database.parent / "settings.json").is_file():
+        raise SystemExit("Wait for SmartHire to start, or run bash .devcontainer/start.sh.")
+    venv = Path(__file__).resolve().parent / ".venv"
+    interpreter = venv / "bin/python"
+    if Path(sys.prefix).resolve() != venv.resolve() and interpreter.exists():
+        os.execv(str(interpreter), [str(interpreter), str(Path(__file__).resolve()), "setup"])
+    from contextlib import closing
+    import getpass
+    import warnings
+    from db import connect
+    from first_setup import create_first_admin, unused
+
+    with closing(connect(str(database))) as conn:
+        if not unused(conn):
+            raise SystemExit("Already configured. Sign in at https://" + hostname + "/signin")
+        print("SmartHire pilot • Use fictional records only. Paid AI is disabled.")
+        print("This enables the ChatGPT endpoint and pending queue. Linking is separate.")
+        print("Use a unique SmartHire password. Do not enter your GitHub or ChatGPT password.")
+        try:
+            email = input("Administrator email: ")
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", getpass.GetPassWarning)
+                password = getpass.getpass("New password (12 to 128 characters): ")
+                confirm = getpass.getpass("Confirm password: ")
+            if not create_first_admin(conn, email, password, confirm, chatgpt=True):
+                raise SystemExit("Setup already completed.")
+        except ValueError:
+            raise SystemExit("Use a valid email and matching passwords of 12 to 128 characters.")
+        except (getpass.GetPassWarning, KeyboardInterrupt, EOFError):
+            raise SystemExit("Setup cancelled. Use a private terminal with hidden password input.")
+    print("Administrator created. Sign in at https://" + hostname + "/signin")
+    print("MCP address: https://" + hostname + "/mcp")
+    print("Link a separate applicant or recruiter account in ChatGPT. Keep all codes private.")
+
+
 def main():
     hostname = host()
     root = Path(__file__).resolve().parent
     os.chdir(root)
     os.umask(0o077)
     store = root / "instance" / "pilot"
+    if sys.argv[1:] == ["setup"]:
+        return setup_terminal(store / "pilot.sqlite3", hostname)
+    if sys.argv[1:] not in (["info"], ["start"]):
+        raise SystemExit("Use python pilot.py setup, python pilot.py info or .venv/bin/python pilot.py start")
     store.mkdir(parents=True, exist_ok=True, mode=0o700)
     secret_file = store / "settings.json"
     if not secret_file.exists():
@@ -47,8 +90,6 @@ def main():
             "Only make port 3000 public when you are ready to test with ChatGPT. Stop the Codespace afterwards."
         )
         return
-    if sys.argv[1:] != ["start"]:
-        raise SystemExit("Use python pilot.py info or .venv/bin/python pilot.py start")
     # Do not pass GitHub credentials or any other provider keys to the public app.
     clean = {
         k: v

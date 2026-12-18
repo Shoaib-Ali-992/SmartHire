@@ -7,7 +7,7 @@ nohup .venv/bin/python pilot.py start >instance/run.log 2>&1 </dev/null &
 pid=$!
 for i in {1..60}; do
     if curl -fsS --max-time 3 http://127.0.0.1:3000/healthz >/dev/null 2>&1; then
-        echo "SmartHire is running. In the private terminal, run python pilot.py info for your setup link and access codes."
+        echo "SmartHire is running. First time? Run python pilot.py setup in the private terminal."
         exit 0
     fi
     if ! kill -0 "$pid" 2>/dev/null; then break; fi
