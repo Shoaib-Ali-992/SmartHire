@@ -6,12 +6,36 @@ The SmartHire web app and the official Python MCP SDK share an HTTPS origin. The
 
 Use an eligible Free workspace or a no-charge trial only. The [Railway Free plan](https://docs.railway.com/pricing/free-trial) has resource credits, a storage limit and idle sleep. Services can stop after credits expire. Trial accounts may need to switch to Free at the end of the trial. Use fictional data and a single app replica. The free setup is for testing and project demonstrations.
 
-1. Connect this repository and select the root `railway.json`. Use the production environment of a dedicated test project. Keep automatic deploys off if you want to review source revisions before they go live.
+1. Create a service with an attached GitHub repository or upload a reviewed release through the Railway CLI as described below. Use the production environment of a dedicated test project. Keep automatic deploys off if you want to review source revisions before they go live.
 2. Attach a persistent volume at `/data` and generate one Railway HTTPS domain for the web service. Set `PORT=3000` and choose that target port. The service reads `RAILWAY_PUBLIC_DOMAIN` and `RAILWAY_VOLUME_MOUNT_PATH` automatically.
 3. Set independent, randomly generated values for `SH_SECRET_KEY`, `SH_FILE_KEY`, `SH_SETUP_CODE` and `SH_RECRUITER_INVITE`. Generate each using 32 random bytes encoded as URL-safe Base64 without padding (43 characters). Set private values in Railway only. Keep the signing and file keys stable and backed up separately from the database. The operator code becomes unusable after setup on this database. Leave all four variables present on restarts.
 4. For a root-owned Railway volume set `RAILWAY_RUN_UID=0` with the supplied startup command. The launcher grants access to its own data subdirectory, drops privileges to UID 10001 and only then starts the web service and worker. It refuses a missing volume, unsupported origin or invalid keys. It runs the existing application and local model with external model APIs disabled.
 5. After the service is healthy, open `/setup` over HTTPS. Enter the private operator code and set a unique administrator password. Leave the ChatGPT checkbox selected. Enable two-factor authentication and test the public origin with `check_connector.py`. Link an applicant or recruiter using [Link to ChatGPT](#link-to-chatgpt). The connector requires a successful authenticated call for live status.
 6. File expiry is seven days, processed by the worker when running. A sleeping service pauses work. Monitor disk usage as the database contains uploads and activity history. Set up separate backups, monitoring, retention, security review and adequate capacity before any commercial use.
+
+### Upload an existing Railway service from the CLI
+
+If Railway cannot find the repository, you can deploy the same files from a clean, reviewed checkout. The CLI upload is a snapshot. Future GitHub commits need a new upload. No GitHub installation permission is needed for this method. Use the official [Railway CLI](https://docs.railway.com/cli/deploying) and sign into the workspace that owns the existing service.
+
+In the service settings select the root Dockerfile, start command `python railway_start.py`, health check `/healthz` with a 120-second timeout, two retries on failure and one replica. Keep idle sleep enabled for the free pilot. Set these values on the service itself. Railway is retiring the legacy `railway.json` format. Confirm the volume, domain and variables in steps 2 to 4 before deploying.
+
+From the repository root in Bash, set `PROJECT_ID` and `SERVICE_ID` to the existing Railway identifiers. Use a Python 3.12 environment. Inspect the tracked files first. The following command exports the checked-in runtime files into a new folder outside the working tree and verifies the two model assets before upload.
+
+```bash
+(
+  set -euo pipefail
+  : "${PROJECT_ID:?Set the existing project ID}"
+  : "${SERVICE_ID:?Set the existing service ID}"
+  railway status --project "$PROJECT_ID" --environment production
+  release=$(mktemp -d)
+  git archive HEAD -- Dockerfile railway.json requirements.txt '*.py' static model | tar -x -C "$release" --exclude='tests/*'
+  cd "$release"
+  python prepare_model.py
+  railway up --detach --project "$PROJECT_ID" --environment production --service "$SERVICE_ID"
+)
+```
+
+Check the target service for a successful deployment and open `/healthz`. A new database requires step 5 above. An existing installation keeps its administrator and records on the mounted volume. Do not rotate signing or encryption keys during an update. After setup, run `python check_connector.py https://YOUR-HOST` from a checkout with the project dependencies installed. The check verifies discovery and authentication boundaries. Only an authorized call from ChatGPT confirms a user connection.
 
 ## GitHub Codespaces pilot
 

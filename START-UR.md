@@ -2,7 +2,15 @@
 
 ## Railway پر ٹیسٹ
 
-[Railway Free کی تفصیل](https://docs.railway.com/pricing/free-trial) اور [سرور کی سیٹنگز](CONNECTORS.md#railway-free-pilot) یہاں دستیاب ہیں۔ اگر آپ کا سرور Railway پر چل رہا ہے تو GitHub Codespace بنانے کی ضرورت نہیں ہے۔ SmartHire کے ایڈمن کا اکاؤنٹ بنانے کے لیے اپنی سروس پر `/setup` کھولیں۔ وہاں اپنا نجی سیٹ اپ کوڈ، ای میل اور نیا پاس ورڈ درج کریں۔ ایڈمن بنانے کے بعد **Settings → AI integrations** میں MCP کا پتہ ملے گا۔ ChatGPT میں الگ طالب علم یا ریکروٹر کا اکاؤنٹ جوڑیں۔ مفت وسائل ختم ہو جانے پر سروس رک سکتی ہے۔ صرف فرضی معلومات استعمال کریں۔
+اگر SmartHire پہلے ہی Railway پر چل رہا ہے، تو اسی سروس پر یہ مراحل مکمل کریں۔ نئی سروس بنانے کی ضرورت نہیں ہے۔
+
+1. [Railway](https://railway.com/dashboard) کھولیں۔ **SmartHire** پروجیکٹ میں **smarthire** سروس کھول کر **Variables** منتخب کریں۔ اگر کئی ماحول ہوں تو **production** منتخب کریں۔
+2. صرف `SH_SETUP_CODE` کی ویلیو کاپی کریں۔ اسے کسی چیٹ، اسکرین شاٹ یا GitHub میں شیئر نہ کریں۔ اپنے SmartHire ویب ایڈریس کے آخر میں `/setup` لگا کر صفحہ کھولیں۔ وہاں **One-time setup code** میں یہ کوڈ پیسٹ کریں۔
+3. اپنی ای میل اور 12 سے 128 حروف کا الگ پاس ورڈ دو مرتبہ لکھیں۔ **Enable the ChatGPT MCP endpoint** منتخب رہنے دیں اور **Create administrator** دبائیں۔ کامیابی پر سائن اِن کا صفحہ کھلے گا۔ اب سیٹ اپ کا صفحہ بند ہو جائے گا۔ ایڈمن کے لیے دو مرحلوں والی تصدیق بھی فعال کریں۔
+4. ایڈمن سے **Settings → AI integrations** کھول کر **Copy MCP URL** دبائیں۔ ChatGPT سے جوڑنے کا طریقہ نیچے ہے۔ ایڈمن کے ذریعے ریزیومے نہیں پڑھے جا سکتے۔
+5. سائن آؤٹ کرکے الگ ای میل سے **Applicant** بنائیں اور **My resume** میں [نمونے کی فرضی PDF](static/samples/sample-resume.pdf) استعمال کریں۔ **Recruiter** کے لیے الگ ای میل اور Railway کے **Variables** میں موجود `SH_RECRUITER_INVITE` استعمال کریں۔ ریکروٹر پہلے جاب پوسٹ کرے۔ پھر طالب علم اس پر درخواست دے۔ نجی جائزے کے لیے اپ لوڈ کیا گیا ریزیومے خود بخود ریکروٹر کو نہیں ملتا۔
+
+[مفت وسائل کی حد](https://docs.railway.com/pricing/free-trial) ختم ہونے پر سروس رک سکتی ہے۔ ٹیسٹ میں صرف فرضی معلومات استعمال کریں۔ [سرور پر نیا ورژن اپ لوڈ کرنے کی ہدایات](CONNECTORS.md#railway-free-pilot) بھی دستیاب ہیں۔
 
 ## GitHub Codespaces کا متبادل طریقہ
 
@@ -26,7 +34,7 @@ python pilot.py setup
 ## ChatGPT Business
 
 1. اپنے Business اکاؤنٹ میں ایڈمن یا مالک کی حیثیت سے [Plugins](https://chatgpt.com/plugins) کھولیں۔ **+ → Add custom MCP server** منتخب کریں۔
-2. نام **SmartHire** رکھیں۔ ٹرمینل سے **MCP address** کاپی کریں جس کے آخر میں `/mcp` ہے۔ **OAuth** منتخب کریں۔ اگر پوچھا جائے تو **Dynamic Client Registration** منتخب کریں۔ اجازتیں دیکھ کر **Create as a plugin** دبائیں۔
+2. نام **SmartHire** رکھیں۔ SmartHire سے کاپی کیا ہوا پتہ پیسٹ کریں جس کے آخر میں `/mcp` ہے۔ **OAuth** منتخب کریں۔ اگر پوچھا جائے تو **Dynamic Client Registration** منتخب کریں۔ اجازتیں دیکھ کر **Create as a plugin** دبائیں۔
 3. SmartHire کا طالب علم یا ریکروٹر اکاؤنٹ لنک کریں۔ ایڈمن سے امیدواروں کا ڈیٹا نہیں کھلتا۔ اگر نتائج محفوظ کرنا چاہتے ہیں تو لکھنے کی اجازت بھی دیں۔
 4. ChatGPT میں SmartHire منتخب کرکے نیچے دی گئی ہدایات میں سے اپنے اکاؤنٹ کے مطابق ایک استعمال کریں۔
 
