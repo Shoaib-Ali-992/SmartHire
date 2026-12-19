@@ -11,6 +11,62 @@ from db import write
 from storage import unlock
 
 
+def chat_ready(c, app):
+    return R.enabled(c, "chatgpt") and P.configured("chatgpt", app)
+
+
+def prepare_question(c, app, review_id, body):
+    from server import ApiError, required_string
+
+    share = body.get("share") is True or body.get("share") == "yes"
+    if share and not chat_ready(c, app):
+        raise ApiError("ChatGPT is currently disabled. Your local review is still available.", 409)
+    try:
+        return R.ask(c, review_id, required_string(body, "question", 800), share)
+    except R.Refused as exc:
+        raise ApiError(str(exc), 409) from exc
+
+
+def chat_access(c, app, uid):
+    if not chat_ready(c, app):
+        return "disabled"
+    status = "unlinked"
+    for grant in c.execute(
+        """SELECT * FROM ai_grants WHERE owner=? AND provider='chatgpt' AND access_hash IS NOT NULL
+        AND valid_until>? ORDER BY created DESC""", (uid, int(time.time()))
+    ).fetchall():
+        if O.user_ok(app, c, grant):
+            if "smart.write" in grant["scopes"].split():
+                return "linked"
+            status = "read-only"
+    return status
+
+
+def report_rows(c, uid, ref, review_id=None, job_id=None):
+    # Keep drafts for previous targets in AI workspace, never under a new target.
+    if review_id:
+        filters = """r.private_owner=? AND ((r.category='Resume answer' AND q.review_id=?)
+            OR (r.category<>'Resume answer' AND (r.job_id IS NULL OR r.job_id=?)))"""
+        args = (uid, review_id, job_id)
+    else:
+        filters = "r.application_id=?"
+        args = (ref["application_id"],)
+    rows = c.execute(
+        """SELECT r.id,r.category,r.generated,r.review_status,r.payload FROM ai_results r
+        LEFT JOIN ai_questions q ON q.response_id=r.id
+        WHERE r.owner=? AND r.resume_id=? AND r.resume_version=? AND r.provider='chatgpt'
+        AND r.mode='connector' AND """ + filters + " ORDER BY r.generated DESC,r.id LIMIT 6",
+        (uid, ref["resume_id"], str(ref["resume_version"]), *args),
+    ).fetchall()
+    results = []
+    for row in rows:
+        item = dict(row)
+        fields = json.loads(unlock(bytes(item.pop("payload"))))
+        item["fields"] = {k: v for k, v in fields.items() if v}
+        results.append(item)
+    return results
+
+
 def setup(app, db, account, require, limit):
     from server import ApiError, json_body, required_string
 
@@ -196,6 +252,67 @@ def setup(app, db, account, require, limit):
             if action == "disconnect"
             else "Disabled. Assigned features now use local checks."
         )
+
+    @app.get("/api/ai-report/<kind>/<uuid:record_id>")
+    @require()
+    def report(user, kind, record_id):
+        uid, c, rid = user["id"], db(), str(record_id)
+        question = task = None
+        try:
+            if kind == "resume" and user["role"] == "applicant":
+                review = R.current_review(c, uid, rid)
+                question = R.pending(c, rid)
+                ref = dict(resume_id=review["revision"], resume_version=review["revision"])
+                results = report_rows(c, uid, ref, rid, json.loads(review["target"]).get("job_id"))
+            elif kind == "application" and user["role"] == "recruiter":
+                ref = R.candidate(c, uid, rid)
+                if ref["blind"]:
+                    return jsonify(hidden=True)
+                row = c.execute(
+                    "SELECT id,status,lease_until FROM ai_tasks WHERE application_id=? AND resume_version=?",
+                    (rid, ref["resume_version"]),
+                ).fetchone()
+                if row:
+                    task = dict(row)
+                    if task["status"] == "Claimed" and task["lease_until"] <= time.time():
+                        task["status"] = "Pending"
+                results = report_rows(c, uid, ref)
+            else:
+                raise ApiError("Open your own workspace.", 403)
+        except R.Refused as exc:
+            raise ApiError("This review is no longer available. Refresh the page.", 404) from exc
+        return jsonify(access=chat_access(c, app, uid), question=question, task=task,
+                       results=results, version=ref["resume_version"])
+
+    @app.post("/api/ai-report/resume/<uuid:record_id>")
+    @require("applicant")
+    def question(user, record_id):
+        uid, c, rid, body = user["id"], db(), str(record_id), json_body()
+        limit("review-question", uid, 45, 3600)
+        with write(c):
+            try:
+                R.current_review(c, uid, rid)
+            except R.Refused as exc:
+                raise ApiError("This review is no longer available. Refresh the page.", 404) from exc
+            if body.get("action") == "share":
+                if not chat_ready(c, app):
+                    raise ApiError("ChatGPT is currently disabled.", 409)
+                if not c.execute(
+                    "UPDATE ai_questions SET share=1 WHERE id=? AND review_id=? AND response_id IS NULL",
+                    (required_string(body, "id", 80), rid),
+                ).rowcount:
+                    raise ApiError("This question is no longer open.", 409)
+                return jsonify(shared=True)
+            if body.get("action") == "cancel":
+                if not c.execute(
+                    "DELETE FROM ai_questions WHERE id=? AND review_id=? AND response_id IS NULL",
+                    (required_string(body, "id", 80), rid),
+                ).rowcount:
+                    raise ApiError("The question has already changed. Check the latest reply.", 409)
+                return jsonify(cancelled=True)
+            if body.get("action") != "ask":
+                raise ApiError("Choose a valid action.")
+            return jsonify(id=prepare_question(c, app, rid, body))
 
     @app.get("/api/ai-work")
     @require()

@@ -1544,6 +1544,25 @@ const translations = {
   'Schedule & notes': 'وقت اور نوٹس',
   'Interview guide': 'انٹرویو کی رہنمائی',
   'Interview preparation': 'انٹرویو کی تیاری',
+  'Resume coach': 'ریزیومے کی رہنمائی',
+  'Open in Resume coach': 'ریزیومے کی رہنمائی کھولیں',
+  'Ask questions about this submission privately.': 'اس درخواست کے بارے میں نجی طور پر سوال پوچھیں۔',
+  'Ask about your resume (optional)': 'اپنے ریزیومے کے بارے میں پوچھیں (اختیاری)',
+  'SmartHire answers from your review automatically. Leave out contact details.': 'SmartHire آپ کے جائزے کی بنیاد پر خود جواب دے گا۔ رابطے کی تفصیلات شامل نہ کریں۔',
+  'Also prepare a ChatGPT prompt. My linked ChatGPT app can read this question, target and redacted resume. I’ll send the prompt in ChatGPT.': 'ChatGPT کے لیے بھی پیغام تیار کریں۔ میری منسلک ایپ سوال، ہدف اور ذاتی معلومات ہٹانے کے بعد ریزیومے پڑھ سکتی ہے۔ پیغام میں خود ChatGPT میں بھیجوں گا۔',
+  'Ask SmartHire': 'SmartHire سے پوچھیں',
+  'Improve my resume': 'ریزیومے کو بہتر بنائیں',
+  'Find skill gaps': 'مہارتوں کا جائزہ لیں',
+  'Practice interview': 'انٹرویو کی مشق کریں',
+  'Prepare ChatGPT prompt': 'ChatGPT کے لیے پیغام تیار کریں',
+  'Copy prompt & open ChatGPT': 'پیغام کاپی کریں اور ChatGPT کھولیں',
+  'Copy prompt': 'پیغام کاپی کریں',
+  'View prompt': 'پیغام دیکھیں',
+  'Cancel question': 'سوال منسوخ کریں',
+  'New question': 'نیا سوال',
+  'Check now': 'ابھی چیک کریں',
+  'Guide ready': 'رہنمائی تیار ہے',
+  'Saved ChatGPT replies appear here automatically': 'ChatGPT کے محفوظ شدہ جوابات یہاں خود نظر آئیں گے',
   'Save evaluation': 'جائزہ محفوظ کریں',
   'Private note': 'نجی نوٹ',
   'Save note': 'نوٹ محفوظ کریں',
@@ -1580,7 +1599,7 @@ function localize(root) {
   while ((node = walk.nextNode())) {
     if (
       node.parentElement.closest(
-        'pre,textarea,script,style,code,.sh-paper,.job-description,.person,.tag,.sh-record pre',
+        'pre,textarea,script,style,code,.sh-paper,.job-description,.person,.tag,.sh-record pre,[data-rc-prompt],.rc-panel [dir=auto]',
       )
     )
       continue;

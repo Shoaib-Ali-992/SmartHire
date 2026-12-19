@@ -221,6 +221,7 @@ async function startWorkspace() {
   let lastRefresh = 0;
   polling = setInterval(async () => {
     if (document.hidden || demo || !sessionInfo.user) return;
+    syncReviewChat();
     const pending = state.candidates.filter(candidate => ['Queued', 'Processing'].includes(candidate.processing));
     if (!pending.length && !['Processing', 'Queued'].includes(state.savedResume?.review?.processing) && Date.now() - lastRefresh < 12000) return;
     lastRefresh = Date.now();
@@ -482,6 +483,7 @@ function render() {
     </div>`;
   if (page === 'overview') drawChart();
   if (page === 'integrations' || page === 'ai-work') loadAiPanel();
+  if (page === 'resume') syncReviewChat(true);
   const active=document.querySelector('.mobile-nav .active');
   if(active && active.offsetWidth) active.parentElement.scrollLeft=active.offsetLeft-16;
   if(page==='browse' && state.jobs.some(j=>j.open)) filterOpenings();
@@ -934,6 +936,7 @@ async function candidateDialog(id) {
         <h3>Examples to verify</h3><p>Local AI selected these excerpts. Confirm the context with the candidate.</p>
         <ul>${candidate.insights.highlights.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>
       </section>` : ''}
+      ${candidate.canDownload && !state.hub.profile.blind ? reviewChatPanel('application', id) : ''}
       ${analysis}${preparation}
       ${meetingCard(id)}
       ${tool('Schedule, notes & offers','workflow','calendar3','btn secondary',id)}
@@ -948,6 +951,7 @@ async function candidateDialog(id) {
       button('Done', 'close', '', 'primary'),
     ].join(''));
   dialog.dataset.candidate = id;
+  syncReviewChat(true);
 }
 
 function resumeProfile(profile, source) {

@@ -8,7 +8,7 @@ import unicodedata
 from uuid import uuid4
 
 from db import json_text
-from storage import protect
+from storage import protect, unlock
 from screening import remove_contact
 
 
@@ -99,6 +99,75 @@ def private(conn, user, include_file=False):
     )
 
 
+def current_review(conn, user, review_id):
+    return require_row(conn.execute(
+        """SELECT r.* FROM private_reviews r JOIN private_resumes p ON p.applicant_id=r.applicant_id
+        AND r.revision=p.revision WHERE r.applicant_id=? AND r.id=?""", (user, review_id)
+    ).fetchone())
+
+
+def ask(conn, review_id, question, share=False):
+    """Within a write transaction on the caller's current private review."""
+    validate_strings(question)
+    if len(question) > 800 or not clean(question).strip():
+        raise Refused("Use a question of up to 800 characters without contact details.")
+    existing = pending(conn, review_id)
+    if existing:
+        if existing["question"] == question:
+            return existing["id"]
+        raise Refused("Finish or cancel your current question first.")
+    qid = str(uuid4())
+    conn.execute(
+        "INSERT INTO ai_questions(id,review_id,question,created,share) VALUES (?,?,?,?,?)",
+        (qid, review_id, protect(question.encode()), stamp(), int(share)),
+    )
+    return qid
+
+
+def pending(conn, review_id):
+    row = conn.execute(
+        "SELECT id,question,created,share,local_answer FROM ai_questions WHERE review_id=? AND response_id IS NULL",
+        (review_id,),
+    ).fetchone()
+    if row:
+        local = row["local_answer"]
+        return dict(row, question=unlock(bytes(row["question"])).decode(),
+                    local_answer=json.loads(unlock(bytes(local))) if local else None)
+
+
+def connector_question(conn, ref):
+    review = conn.execute(
+        "SELECT id,target FROM private_reviews WHERE applicant_id=? AND revision=?",
+        (ref["owner"], ref["resume_version"]),
+    ).fetchone()
+    if not review or not (question := pending(conn, review["id"])) or not question["share"]:
+        return None
+    target = json.loads(review["target"])
+    return {
+        "id": question["id"],
+        "question": clean(question["question"], ref["name"]),
+        "target": clean(target["title"]),
+        "skills": [clean(s) for s in target.get("skills", [])],
+        "requirements": clean(target.get("description", ""))[:4500],
+    }
+
+
+def save_answer(conn, ref, request_id, content):
+    """Only a matching ChatGPT write can close a question. Retries return the original result."""
+    row = require_row(conn.execute(
+        """SELECT q.*,r.target FROM ai_questions q JOIN private_reviews r ON r.id=q.review_id
+        WHERE q.id=? AND r.applicant_id=? AND r.revision=? AND q.share=1""",
+        (request_id, ref["owner"], ref["resume_version"]),
+    ).fetchone())
+    if row["response_id"]:
+        return {"result_id": row["response_id"], "duplicate": True}
+    target = json.loads(row["target"])
+    answer = dict(question=unlock(bytes(row["question"])).decode(), target=target["title"], **content)
+    result = store_result(conn, ref, "chatgpt", "connector", "Resume answer", answer, request_id)
+    conn.execute("UPDATE ai_questions SET response_id=?,local_answer=NULL WHERE id=?", (result["result_id"], request_id))
+    return result
+
+
 def candidate(conn, user, aid, include_file=False):
     fields = ",a.resume,u.name" if include_file else ""
     row = require_row(
@@ -114,7 +183,7 @@ def candidate(conn, user, aid, include_file=False):
     return row
 
 
-def store_result(conn, ref, provider, mode, category, content):
+def store_result(conn, ref, provider, mode, category, content, request_id=None):
     rid = str(uuid4())
     fields = [
         ref["owner"],
@@ -128,7 +197,8 @@ def store_result(conn, ref, provider, mode, category, content):
         mode,
         category,
     ]
-    fingerprint = digest(json.dumps([fields, content], sort_keys=True))
+    key = [fields, content] if request_id is None else [fields, content, request_id]
+    fingerprint = digest(json.dumps(key, sort_keys=True))
     entry = {
         "resume_summary": "",
         "relevant_skills": [],

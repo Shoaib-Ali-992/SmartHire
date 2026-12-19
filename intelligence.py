@@ -171,3 +171,93 @@ def finish_coaching(job, sections, coaching, signal):
              follow_up='What would a successful first 90 days look like?'),
     ])
     return coaching
+
+def answer_question(question, report, target, use_model):
+    """Route a question to the user's scored evidence and saved coaching, entirely offline."""
+    coaching = report["coaching"]
+    rating = coaching["rating"]
+    missed = sorted(rating["criteria"], key=lambda item: item["max"] - item["earned"], reverse=True)
+    edits = coaching["edits"]
+    practice = coaching["practice"]
+    gaps = report.get("missing", [])
+    matched = report.get("matched", [])
+    highlights = report.get("insights", {}).get("highlights", [])
+    options = [
+        ("rating", "Why did my resume get this score? How was my resume rated out of 100?"),
+        ("skills", "What required skills are missing? What skill gaps should I work on to match the position?"),
+        ("interview", "Give me job interview practice questions, follow ups and tips for my answers."),
+        ("projects", "Which project should I discuss? How should I present examples from my experience?"),
+        ("edits", "What should I change to improve my resume, write better bullet points and demonstrate impact?"),
+    ]
+    text = question.casefold()
+    cues = (
+        ("interview", r"interview|practi[cs]e|rehears|انٹرویو|इंटरव्यू"),
+        ("rating", r"score|rating|rank|out of 100|اسکور|سکور|स्कोर"),
+        ("skills", r"skill|gap|missing|مہارت|स्किल"),
+        ("projects", r"project|example|experience|پروجیکٹ|प्रोजेक्ट"),
+        ("edits", r"resume|improv|rewrite|bullet|change|cv\b|بہتر|रिज्यूमे"),
+    )
+    intent = next((topic for topic, pattern in cues if re.search(pattern, text)), None)
+    source = "SmartHire · Review guide"
+    evidence = list(dict.fromkeys([
+        line for key in ("projects", "experience") for line in report.get("profile", {}).get(key, [])
+        if 5 <= len(line.split()) and len(line) <= 280 and "withheld]" not in line
+    ] + highlights))
+    examples = [line for line in evidence if ACTION.search(line.lstrip("• -")) or IMPACT_MEASURE.search(line)]
+    evidence = (examples or evidence)[:6]
+    if use_model:
+        try:
+            rows = [v for _, v in options] + [e["title"] + " " + e["action"] for e in edits] + evidence
+            vectors = embed([text[:750], *rows])
+            scores = vectors[1:] @ vectors[0]
+            topics = scores[:len(options)]
+            if not intent and topics.max() >= 0.32:
+                intent = options[int(topics.argmax())][0]
+            start = len(options)
+            edits = [edits[i] for i in scores[start:start + len(edits)].argsort()[::-1]]
+            evidence = [evidence[i] for i in scores[start + len(edits):].argsort()[::-1]]
+            source = "SmartHire · MiniLM"
+        except Exception as exc:
+            LOG.warning("Question retrieval unavailable (%s)", type(exc).__name__)
+
+    lines = []
+    if intent == "interview":
+        for i, item in enumerate(practice[:5], 1):
+            lines.append(f"{i}. {item['question']}\n{item['outline']}" +
+                         ("\nFollow-up — " + item["follow_up"] if item.get("follow_up") else ""))
+    elif intent == "rating":
+        lines.append(f"Your resume scored {rating['score']}/100 for {target['title']}.")
+        lines += [f"{x['label']} · {x['earned']}/{x['max']} — {x['note']}" for x in missed]
+        if missed and missed[0]["earned"] < missed[0]["max"]:
+            lines.append("The most points are available in " + missed[0]["label"].lower() + ".")
+    elif intent == "skills":
+        if target.get("skills"):
+            if matched:
+                lines.append("Your resume mentions " + ", ".join(matched) + ".")
+            if gaps:
+                lines.append("I couldn’t verify " + ", ".join(gaps) + " from the text. "
+                             "For a skill you have used, add a task, your contribution and how you tested the result.")
+                lines.append(f"Practice idea — build a small example using {gaps[0]}, document your choices "
+                             "and show how you evaluated it. Add it only after completing the work.")
+            else:
+                lines.append("Every listed skill appeared in the text. Add a concrete example to demonstrate proficiency.")
+        else:
+            lines.append("This review has no target skills. Choose ‘Change review target’ and select a job "
+                         "for a skill-by-skill comparison.")
+    elif intent == "projects":
+        if evidence:
+            examples = list(dict.fromkeys(report.get("profile", {}).get("projects", [])))
+            project = next((line for line in evidence if line in examples), evidence[0])
+            lines.append("An example from your resume to discuss\n“" + project + "”")
+        lines.append("Describe the problem in one sentence. Explain one decision you owned, an alternative "
+                     "you considered and how you checked the result. Use a number only if you can verify it.")
+        lines.append("Practice question — " + practice[0]["question"])
+    elif intent == "edits":
+        for item in edits[:3]:
+            lines.append(item["title"] + "\n" + item["action"] +
+                         ("\nTemplate — " + item["example"] if item.get("example") else ""))
+    else:
+        lines.append("I can help with your score, resume edits, skill gaps or interview practice. "
+                     "Try asking which part of your score needs the most work.")
+    return {"source": source, "text": "\n\n".join(lines)}
+

@@ -232,3 +232,96 @@
     top: 15px;
   }
 }
+
+/* Results stay inside the resume or candidate currently being reviewed. */
+.rc-panel {
+  padding: clamp(16px, 2.2vw, 25px);
+  margin: 18px 0 22px;
+  border-color: color-mix(in srgb, var(--accent) 19%, var(--border));
+  overflow-wrap: anywhere;
+}
+.dialog-main .rc-panel { margin: 0; }
+.rc-panel [data-rc-body], .rc-handoff, .rc-ask, .rc-upload {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0,1fr);
+}
+.rc-heading, .rc-options, .rc-footer, .rc-question, .rc-submit, .rc-footer > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.rc-heading > div:nth-child(2) { flex: 1 1 170px; }
+.rc-heading .ai-pill { margin-inline-start: auto; }
+.rc-panel p, .rc-panel small, .rc-upload small, .rc-footer {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.rc-footer, .rc-submit, .rc-question { justify-content: space-between; }
+.rc-submit small { flex: 1 1 255px; }
+.rc-footer, .rc-panel small, .rc-upload small, .rc-footer .text-button { font-size: 12px; }
+.rc-footer { border-top: 1px solid var(--border); padding-top: 12px; }
+.rc-footer > span { gap: 6px; }
+.rc-panel .text-button { white-space: normal; }
+.rc-choice {
+  padding: 6px 11px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  color: var(--accent-dark);
+  background: var(--paper);
+  font-size: 12px;
+  font-weight: 600;
+}
+.rc-choice:hover { background: var(--purple-bg); border-color: var(--accent); }
+.rc-panel textarea, .rc-upload textarea {
+  min-height: 68px;
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  background: var(--app);
+}
+.rc-upload { gap: 6px; }
+.rc-upload .sh-check, .rc-ask .sh-check {
+  align-items: flex-start;
+  max-width: 740px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 450;
+}
+.rc-share { border-inline-start: 3px solid var(--accent); padding-inline-start: 14px; }
+.rc-share h3 { margin-bottom: 5px; font-size: 14px; }
+.rc-panel .rc-local { margin-top: 0; }
+.rc-local p { max-width: 86ch; }
+.rc-options { gap: 7px; }
+.rc-question, .rc-answer {
+  padding: 13px 16px;
+  border-radius: 10px;
+  background: var(--app);
+  border: 1px solid var(--border);
+}
+.rc-question > strong { flex: 1 1 200px; }
+.rc-panel summary { cursor: pointer; font-size: 13px; color: var(--accent-dark); }
+.rc-answer summary strong { color: var(--ink); font-size: 14px; }
+.rc-answer summary small { display: block; margin-top: 4px; }
+.rc-section { margin-top: 14px; }
+.rc-panel .rc-section p, .rc-section li {
+  color: var(--ink);
+  line-height: 1.7;
+  white-space: pre-wrap;
+  font-size: 14px;
+}
+.rc-section h3 { font-size: 13px; margin-bottom: 4px; color: var(--accent-dark); }
+.rc-section ol { margin: 0; padding-inline-start: 24px; }
+.rc-section li + li { margin-top: 7px; }
+.rc-instructions[open] > summary { margin-bottom: 10px; }
+.rc-panel [data-rc-prompt] { user-select: all; font-size: 12px; }
+.rc-panel .form-error, .rc-panel [data-rc-error] p { color: #a62c45; }
+@media(max-width: 600px) {
+  .rc-panel .btn { white-space: normal; width: 100%; height: auto; padding: 10px; }
+  .rc-heading .ai-pill { margin-inline-start: 0; }
+  .rc-answer, .rc-question { padding: 12px; }
+  .rc-panel textarea, .rc-upload textarea { font-size: 16px; }
+}
+

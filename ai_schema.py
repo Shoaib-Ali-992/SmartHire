@@ -37,6 +37,15 @@ CREATE TABLE IF NOT EXISTS ai_results (
  CHECK ((private_owner IS NULL) <> (application_id IS NULL))
 );
 CREATE INDEX IF NOT EXISTS ai_results_lookup ON ai_results(owner,generated);
+CREATE INDEX IF NOT EXISTS ai_results_report ON ai_results(owner,resume_id,resume_version,provider,generated);
+CREATE TABLE IF NOT EXISTS ai_questions (
+ id TEXT PRIMARY KEY, review_id TEXT NOT NULL REFERENCES private_reviews(id) ON DELETE CASCADE,
+ question BLOB NOT NULL, created TEXT NOT NULL, share INTEGER NOT NULL DEFAULT 0,
+ local_answer BLOB, lease_until INTEGER NOT NULL DEFAULT 0,
+ response_id TEXT UNIQUE REFERENCES ai_results(id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ai_one_pending ON ai_questions(review_id) WHERE response_id IS NULL;
+CREATE INDEX IF NOT EXISTS ai_question_queue ON ai_questions(created) WHERE response_id IS NULL AND local_answer IS NULL;
 CREATE TABLE IF NOT EXISTS ai_tasks (
  id TEXT PRIMARY KEY, application_id TEXT NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
  resume_version INTEGER NOT NULL, status TEXT NOT NULL, lease_hash TEXT, lease_owner TEXT, lease_until INTEGER DEFAULT 0,

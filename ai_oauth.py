@@ -20,7 +20,7 @@ CONSENT = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="vi
 <title>Connect to SmartHire</title><style>body{background:#f6f7fd;color:#202444;font:16px/1.55 system-ui;margin:6vh auto;padding:1em;max-width:31em}main{background:white;padding:2em;border-radius:18px;box-shadow:0 10px 40px #28206012}strong,h1{color:#503ed7}button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:.65em 1.4em;cursor:pointer}button[value=allow]{background:#5848d9;color:white}small{display:block;overflow-wrap:anywhere}label{display:block;margin:1em 0}</style>
 <main><strong>SmartHire · {{role|capitalize}}</strong><h1>Connect {{brand}}?</h1>
 <small>Signed in as {{email}}</small>
-<p>Share {% if role=='applicant' %}your profile, redacted private resume, upload history and applied jobs{% else %}your job listings, applications, redacted resumes and task lists{% endif %} with {{brand}}.</p>
+<p>Share {% if role=='applicant' %}your profile, redacted private resume, upload history and applied jobs{% if write_access %}. When you prepare a ChatGPT question, a linked ChatGPT session can also read the pending question and its review target{% endif %}{% else %}your job listings, applications, redacted resumes and task lists{% endif %} with {{brand}}.</p>
 {% if write_access %}<p>Allow saving drafts{% if role=='recruiter' %} and updating analysis tasks{% endif %}. Only a person in SmartHire can make a hiring decision.</p>{% endif %}
 <p>Redaction may miss personal details. Check that you have permission to share this information. You can revoke access in AI workspace.</p>
 <form method="post"><input type="hidden" name="consent" value="{{consent}}">

@@ -86,7 +86,7 @@ def recruiter(name, *args):
 applicant("get_applicant_profile", "Read my skills and biography without contact fields.")
 applicant(
     "get_applicant_resume",
-    "Read metadata and redacted sections of my current private resume. Use its resume_version to save drafts.",
+    "Read my current private resume, redacted sections and optional review_request. Use resume_version to save drafts.",
 )
 applicant(
     "get_resume_text",
@@ -103,7 +103,7 @@ for tool, desc, fields in [
         "Save a truthful private draft without replacing an upload.",
         {"draft": string(30000)},
     ),
-    ("save_resume_feedback", "Save private, actionable feedback.", {"resume_summary": string(), **TIPS}),
+    ("save_resume_feedback", "Save private feedback. To answer a review_request, pass its id as request_id.", {"resume_summary": string(), **TIPS}),
     ("save_interview_preparation", "Save private practice questions and optional guidance.", QUESTIONS),
     (
         "save_skill_gap_analysis",
@@ -111,7 +111,8 @@ for tool, desc, fields in [
         SKILLS,
     ),
 ]:
-    applicant(tool, desc, {"resume_version": ID, **fields}, {**JOB, "guidance": string(5000)})
+    extra = {"request_id": ID, **QUESTIONS, **SKILLS} if tool == "save_resume_feedback" else {}
+    applicant(tool, desc, {"resume_version": ID, **fields}, {**JOB, "guidance": string(5000), **extra})
 
 recruiter("get_all_authorized_jobs", "List positions I own. Follow next_cursor for more.", {}, PAGE)
 recruiter("get_job_description", "Fetch role requirements for a job I own.", JOB)
@@ -365,9 +366,32 @@ def dispatch(c, g, name, a):
     else:
         ref = R.candidate(c, user, a["application_id"], read)
     if read:
-        return read_resume(ref, name, a)
+        output = read_resume(ref, name, a)
+        if name == "get_applicant_resume" and g["provider"] == "chatgpt" and "smart.write" in g["scopes"].split():
+            question = R.connector_question(c, ref)
+            if question:
+                output["review_request"] = question
+        return output
     if ref["resume_version"] != a["resume_version"]:
         raise R.Refused("Review the updated document first.")
+    if name == "save_resume_feedback":
+        # Clients with the original cached tool schema can send the reference in guidance.
+        guidance = a.get("guidance", "")
+        if guidance.startswith("SH-REQUEST "):
+            marker, _, rest = guidance.partition("\n")
+            request_id = marker[11:].strip()
+            if not request_id or a.get("request_id", request_id) != request_id:
+                raise R.Refused("Check the question reference.")
+            a["request_id"] = request_id
+            del a["guidance"]
+            if rest.strip():
+                a["guidance"] = rest.strip()
+        if "request_id" in a:
+            if g["provider"] != "chatgpt" or job:
+                raise R.Refused("Use the private ChatGPT review request without a job override.")
+            return R.save_answer(c, ref, a["request_id"], {
+                k: v for k, v in a.items() if k not in ("request_id", "resume_version")
+            })
     return R.store_result(
         c,
         ref,

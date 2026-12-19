@@ -17,7 +17,7 @@ from uuid import uuid4
 from db import application_event, connect, initialize, json_text, write
 from screening import ResumeError, extract_text
 from server import now, queue_email
-from storage import unlock, daily_backup, file_key
+from storage import unlock, protect, daily_backup, file_key
 
 LEASE = 240
 MAX_EMAIL_ATTEMPTS = 8
@@ -140,6 +140,37 @@ def review_one(conn):
     return True
 
 
+def answer_one(conn):
+    """Retrieve coaching locally. Never open a ChatGPT session or make an external request."""
+    from intelligence import answer_question
+
+    now_seconds = int(time.time())
+    with write(conn):
+        item = conn.execute(
+            """SELECT q.id,q.question,r.result,r.target FROM ai_questions q
+            JOIN private_reviews r ON r.id=q.review_id AND r.processing='Ready'
+            WHERE q.response_id IS NULL AND q.local_answer IS NULL AND q.lease_until<=?
+            ORDER BY q.created LIMIT 1""", (now_seconds,)
+        ).fetchone()
+        if not item:
+            return False
+        until = now_seconds + LEASE
+        conn.execute("UPDATE ai_questions SET lease_until=? WHERE id=?", (until, item["id"]))
+    try:
+        answer = answer_question(unlock(bytes(item["question"])).decode(), json.loads(item["result"]),
+                                 json.loads(item["target"]), ai_records.enabled(conn, "mini"))
+    except Exception as exc:
+        LOG.warning("Local question unavailable (%s)", type(exc).__name__)
+        answer = {"source": "SmartHire", "text": "Open your resume review and practice guide for this file."}
+    with write(conn):
+        conn.execute(
+            """UPDATE ai_questions SET local_answer=?,lease_until=0
+            WHERE id=? AND lease_until=? AND response_id IS NULL""",
+            (protect(json_text(answer).encode()), item["id"], until),
+        )
+    return True
+
+
 def enqueue_digest(conn, start, end):
     with write(conn):
         rows = conn.execute(
@@ -259,6 +290,7 @@ def main():
         with closing(connect(path)) as conn:
             work_found = screen_one(conn)
             work_found = review_one(conn) or work_found
+            work_found = answer_one(conn) or work_found
             current = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
             if current != last_maintenance:
                 daily_backup(conn, path)

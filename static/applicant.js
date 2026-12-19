@@ -93,6 +93,8 @@ function applicantReviewPage() {
       ${statusBadge(candidate.status)}
     </header>
     ${ready ? reviewSummary(candidate, coaching, id, selected) : reviewPending(candidate)}
+    ${!demo && ready && candidate.canDownload ? `<div class="coach-tools"><span>${icon('shield-lock')} Ask questions about this submission privately.</span>
+      ${tool('Open in Resume coach','coach-copy','chat-square-text','btn secondary',id)}</div>` : ''}
     ${candidate.source ? `<div class="coach-tools"><span>${icon('stars')} ${escapeHtml(candidate.source)} · Scores use the published rubric</span></div>` : ''}
     <nav class="review-nav" aria-label="Application sections">${reviewSections.filter(([name]) => ready || name !== 'practice')
       .map(([name, label, glyph]) => `
@@ -347,9 +349,10 @@ function targetForm(saved) {
     ${!existing ? resumePicker() : ''}
     ${demo ? button('Use sample resume', 'sample-resume', 'file-earmark-pdf') : ''}
     ${targetPicker()}
+    ${reviewQuestionField()}
     <p class="coach-privacy">${icon('shield-lock')} <span>${demo ? 'Use fictional data. This demo keeps results only on this page.' :
       'Only you can view this review. Nothing is sent to a recruiter.' +
-      (sessionInfo.aiEnabled ? ' Selected excerpts may go to an external AI provider for additional guidance.' : ' Analysis runs on the SmartHire server.')}</span></p>
+      (sessionInfo.aiEnabled ? ' Selected excerpts may go to an external AI provider for additional guidance.' : ' SmartHire reviews your resume automatically when you choose review.')}</span></p>
     <p class="form-error" role="alert" hidden></p>
     <div class="actions">
       <button type="submit" class="btn primary">${icon('stars')} ${existing ? 'Review saved resume' : demo ? 'Review resume' : 'Save and review'}</button>
@@ -436,6 +439,7 @@ function myResumePage() {
       <span>${icon('shield-lock')} Private · ${escapeHtml(candidate.source)}</span>
       ${demo ? '' : button('Change review target', 'change-target', 'arrow-repeat')}
     </div>
+    ${reviewChatPanel('resume', review.id)}
     <div class="review-nav">
       ${button('Resume review', 'feedback-private', 'file-earmark-check', privatePractice ? 'secondary' : 'primary')}
       ${button('Interview prep', 'interview-private', 'chat-square-text', privatePractice ? 'primary' : 'secondary')}
@@ -464,6 +468,7 @@ function replaceSavedDialog(revision) {
   showDialog('Replace saved resume', 'This clears your private review. Previous applications keep their submitted copy.', `
     <form id="private-form" class="coach-form dialog-main" data-id="${revision}">
       ${resumePicker()} ${targetPicker()}
+      ${reviewQuestionField()}
       ${sessionInfo.aiEnabled ? '<p>Selected excerpts may go to an external AI provider for additional guidance.</p>' : ''}
       <p class="form-error" role="alert" hidden></p>
       <div class="actions">${button('Cancel', 'close')}
@@ -487,6 +492,8 @@ async function savePrivateFile(form, submit) {
   if (submit) submit.textContent = saving ? 'Saving…' : 'Reviewing…';
   try {
     const target = selectedTarget(form);
+    const question = String(body.get('question') || '').trim();
+    if (saving && question) throw new Error('Choose review to include your question, or clear the question to save only.');
     if (!saving) body.set('target', JSON.stringify(target));
     if (demo) {
       const response = await api('/demo/review', { method: 'POST', body });
@@ -497,7 +504,7 @@ async function savePrivateFile(form, submit) {
       privateResult = { id: response.id, detail: response.result };
     } else {
       await api(existing ? '/me/resume/' + existing + '/review' : '/me/resume',
-        { method: 'POST', body: existing ? target : body });
+        { method: 'POST', body: existing ? { ...target, question, share: body.get('share') === 'yes' } : body });
       privateResult = null;
       await refreshWorkspace();
     }

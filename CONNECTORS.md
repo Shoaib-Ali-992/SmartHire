@@ -66,6 +66,18 @@ Free services can sleep after 15 idle minutes. Open the web service to wake it b
 5. The Business owner or admin can publish the reviewed plugin to eligible members. Each member links a separate SmartHire account. External job seekers do not receive your Business subscription. Keep local coaching available for people without connector access.
 6. Users can revoke individual grants under **AI workspace → Linked accounts**. An administrator can disable the integration and revoke all of its grants. Disconnect also clears registrations, so re-register the plugin on the next connection.
 
+### Ask from the SmartHire screen
+
+1. In **My resume**, upload a PDF or DOCX, optionally enter a question and choose **Save and review**. **Save only** does not request a review. The worker prepares the rating, suggestions and practice questions. You can also ask a follow-up in **Resume coach**. The automatic guide uses your saved assessment, local MiniLM retrieval when available and coaching templates. It is limited to resume topics. It does not use ChatGPT.
+2. For an optional ChatGPT answer, check **Also prepare a ChatGPT prompt** or choose **Prepare ChatGPT prompt** on the private guide. An eligible ChatGPT account with its own SmartHire connection and permission to save drafts is required. A linked read/write ChatGPT session can now read this pending question, target and redacted resume. Leave sensitive details out.
+3. Choose **Copy prompt & open ChatGPT**, select the connected app (named **SMART HIRA** in this pilot), paste and send. Approve only the expected actions. The link opens the plain ChatGPT homepage. If clipboard access is blocked, expand **View prompt** to copy manually. The prompt contains a reference, never your resume text or access token.
+4. Return to the same review. SmartHire checks for saved results while the page is visible. A reply written with the matching request ID replaces the temporary local guide. **Check now** refreshes immediately. A chat answer alone cannot update the site until the connector saves the draft. **Cancel question** removes the pending request. It cannot recall information already shared. **New question** clears the temporary guide. Earlier saved drafts stay in **AI workspace** until the file is replaced, removed or expires.
+5. From an application, **Open in Resume coach** makes a private copy of the submitted version against the original requirements. Replacing an existing private file needs confirmation. The submission stays unchanged.
+
+Recruiters open the candidate record for a targeted prompt and saved interview guidance. Only the owner can read this draft. Blind screening hides the free-text panel. Role-specific OAuth, access checks and current document versions apply to all returned drafts. No model can change a hiring decision.
+
+The ChatGPT client still initiates each MCP interaction. A Business subscription cannot supply automatic API calls to website visitors. The automatic SmartHire guide runs on the worker without a provider key. The hosted pilot keeps paid routes disabled.
+
 ### Recruiter prompt
 
 > Use SmartHire to find my Software Engineer job. List its pending tasks one page at a time. Claim one task, read its submitted job requirements and résumé, and summarize only job-related evidence. Separate relevant skills from skills needing verification. Suggest truthful improvements and prepare ten interview questions. Save the draft with save_task_result and mark the task completed. If a result already exists, complete the task without regenerating it. If the document cannot be read, flag the task as unreadable. Do not decide whom to hire. Stop after three applications and report progress.

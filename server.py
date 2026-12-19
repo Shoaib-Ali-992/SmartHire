@@ -37,7 +37,7 @@ JOB_MODES = ("Hybrid", "Remote", "On-site")
 EMAIL = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
 ROOT = Path(__file__).resolve().parent
 APPLICATION_LIST = """SELECT a.id,a.job_id,a.score,a.status,a.processing,a.applied,a.updated,a.resume_updated,
-    a.matched,a.missing,a.issue,a.experience,length(a.resume)>0 AS has_resume,j.title,u.name,u.email
+    a.matched,a.missing,a.issue,a.experience,a.resume_version,length(a.resume)>0 AS has_resume,j.title,u.name,u.email
     FROM applications a JOIN jobs j ON a.job_id=j.id JOIN users u ON a.applicant_id=u.id"""
 
 
@@ -113,6 +113,7 @@ def candidate_json(row, is_applicant):
         "updated": row["updated"] or row["applied"],
         "resumeUpdated": row["resume_updated"] or row["applied"],
         "canDownload": bool(row["has_resume"]),
+        "resumeVersion": row["resume_version"],
     }
 
 
@@ -339,6 +340,7 @@ def create_app(overrides=None):
             "csrf": session["csrf"],
             "demoEnabled": not user and app.config["DEMO_ENABLED"],
             "aiEnabled": ai_providers.external(db()),
+            "chatReview": bool(user and user["role"] != "admin" and ai_web.chat_ready(db(), app)),
             "recruiterSignup": not user and bool(app.config["RECRUITER_INVITE"]),
             "sourceAvailable": not user and bool(app.config["DOWNLOADS"]),
         }
@@ -609,7 +611,9 @@ def create_app(overrides=None):
     @require("applicant")
     def save_private_resume(user):
         limit("resume-user", user["id"], 15, 3600)
-        filename, kind, data = get_upload()
+        source = request.form.get("application")
+        if not source:
+            filename, kind, data = get_upload()
         previous = request.form.get("previous", "")
         revision = str(uuid4())
         with write(db()):
@@ -620,6 +624,20 @@ def create_app(overrides=None):
             )
             if previous != (current["revision"] if current else ""):
                 raise ApiError("Your saved resume changed. Refresh the page before replacing it.", 409)
+            if source:
+                submitted = db().execute(
+                    """SELECT a.kind,a.filename,a.resume,a.job_snapshot,a.resume_version FROM applications a
+                    LEFT JOIN job_controls b ON b.job_id=a.job_id
+                    WHERE a.id=? AND a.applicant_id=? AND length(a.resume)>0 AND COALESCE(b.blocked,0)=0""",
+                    (source, user["id"]),
+                ).fetchone()
+                if not submitted or not submitted["job_snapshot"]:
+                    raise ApiError("This submission is no longer available.", 404)
+                if str(submitted["resume_version"]) != request.form.get("version"):
+                    raise ApiError("The submitted file has changed. Refresh the page.", 409)
+                filename, kind = submitted["filename"], submitted["kind"]
+                data = unlock(bytes(submitted["resume"]))
+                target = json.loads(submitted["job_snapshot"])
             features.archive_rating(db(), user["id"])
             if current:
                 db().execute(
@@ -634,12 +652,16 @@ def create_app(overrides=None):
                 (user["id"], revision, filename, kind, protect(data), now()),
             )
             db().execute("DELETE FROM private_reviews WHERE applicant_id=?", (user["id"],))
-            if "target" in request.form:
+            if source:
+                schedule_review(user["id"], revision, target)
+            elif "target" in request.form:
                 try:
                     target = review_target(json.loads(request.form["target"]))
                 except ValueError as error:
                     raise ApiError("Choose a valid review target.") from error
-                schedule_review(user["id"], revision, target)
+                review_id = schedule_review(user["id"], revision, target)
+                if request.form.get("question", "").strip():
+                    ai_web.prepare_question(db(), app, review_id, request.form)
         return jsonify(revision=revision), 201
 
     def private_resume(user, revision):
@@ -741,7 +763,10 @@ def create_app(overrides=None):
         limit("review-user", user["id"], 15, 3600)
         with write(db()):
             private_resume(user, revision)
-            identity = schedule_review(user["id"], str(revision), review_target(json_body()))
+            body = json_body()
+            identity = schedule_review(user["id"], str(revision), review_target(body))
+            if body.get("question"):
+                ai_web.prepare_question(db(), app, identity, body)
         return jsonify(id=identity), 202
 
     @app.get("/api/me/reviews/<uuid:review_id>")
