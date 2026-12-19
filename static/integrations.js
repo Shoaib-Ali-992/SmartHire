@@ -132,6 +132,7 @@ function integrationPage(data) {
     ? `<fieldset disabled>${setup}</fieldset><p>This guide shows setup options only. Sign in as an administrator to configure your own deployment.</p>`
     : shForm('ai-routing', setup, 'Save preferences');
   return (
+    personalSettings(data.personal, true) +
     connectorSetup(data) +
     card(
       'Processing preferences',
@@ -285,13 +286,18 @@ function aiWorkPage(d) {
         'Each version enters the queue once. Start a review in your connected app. Refresh here to see updates.',
       )
     : '';
-  return split(results + queue, personalSettings(d.personal) + settings + links + aiInstructions(d.connectors));
+  return personalSettings(d.personal, true) + split(results + queue, settings + links + aiInstructions(d.connectors));
 }
 
 async function loadAiPanel() {
   const node = $sh('#ai-panel');
   if (!node) return;
   try {
+    if (!demo && currentPage()[0] === 'api-key') {
+      const config = await api('/personal-ai');
+      if (node.isConnected) node.innerHTML = personalSettings(config, true);
+      return;
+    }
     if (demo && role !== 'admin') {
       node.innerHTML =
         aiInstructions([]) +

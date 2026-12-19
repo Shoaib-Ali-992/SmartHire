@@ -411,6 +411,12 @@ function empty(title, description, name = 'inbox') {
 }
 
 function currentNav() {
+  const pages = workspacePages().slice();
+  if (!demo) pages.splice(1, 0, ['api-key','API Key','key']);
+  return pages;
+}
+
+function workspacePages() {
   if(role==='admin')return [['admin','Administration','grid-1x2'],['users','Accounts','people'],['moderate','Job moderation','shield-check'],['support','Complaints','chat-square-text'],['logs','Activity log','clock-history'],['integrations','AI integrations','plug'],['settings','Settings','gear']];
   if (role === 'recruiter') return recruiterNav;
   return applicantNav;
@@ -482,7 +488,7 @@ function render() {
       </main>
     </div>`;
   if (page === 'overview') drawChart();
-  if (page === 'integrations' || page === 'ai-work') loadAiPanel();
+  if (page === 'integrations' || page === 'ai-work' || page === 'api-key') loadAiPanel();
   if (page === 'resume') syncReviewChat(true);
   const active=document.querySelector('.mobile-nav .active');
   if(active && active.offsetWidth) active.parentElement.scrollLeft=active.offsetLeft-16;

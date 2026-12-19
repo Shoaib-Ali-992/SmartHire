@@ -75,7 +75,7 @@ class PersonalAI(unittest.TestCase):
         self.assertIsNone(other.get("/api/ai-work").json["personal"]["active"])
         with patch.object(AI.P, "request_json") as http:
             self.assertEqual(self.f.mutate(other, self.path, body=self.ask).status_code, 409)
-            self.assertEqual(self.f.mutate(self.f.admin, "/api/personal-ai", body=self.config).status_code, 403)
+            self.assertEqual(self.f.mutate(self.f.admin, self.path, body=self.ask).status_code, 403)
             self.assertNotEqual(self.uid.post(self.path, json=self.ask).status_code, 200)
             self.assertEqual(self.send(consent=False).status_code, 400)
             self.assertEqual(self.send(version="old").status_code, 409)
@@ -141,3 +141,37 @@ class PersonalAI(unittest.TestCase):
             self.assertEqual(out.json["questions"], ["Explain your project"])
             self.assertNotIn("Developed Flask", fake.call_args.args[-1])
         self.assertEqual(self.uid.get("/api/ai-work").json["results"], before)
+
+    def test_private_connection_test_all_roles(self):
+        for user in (self.f.admin, self.f.applicant, self.f.recruiter):
+            self.assertTrue(user.get("/api/session").json["personalAI"])
+            self.assertEqual(len(user.get("/api/personal-ai").json["options"]), len(AI.SERVICES))
+            self.setup_key(user, provider="gemini")
+            path = "/api/personal-ai/test"
+            with patch.object(AI, "generate", return_value="Use concrete outcomes.") as provider:
+                self.assertEqual(self.f.mutate(user, path, body=dict(self.ask, consent=False)).status_code, 400)
+                provider.assert_not_called()
+                reply = self.f.mutate(user, path, body=self.ask)
+                self.assertEqual(reply.status_code, 200, reply.text)
+                self.assertEqual(reply.json["answer"], "Use concrete outcomes.")
+                self.assertEqual(reply.json["provider"], "gemini")
+                self.assertEqual(reply.json["model"], "test-model")
+                provider.assert_called_once()
+                sent = provider.call_args.args[-1]
+                self.assertIn(AI.TEST_QUESTION, sent)
+                self.assertNotIn(self.ask["question"], sent)
+                self.assertNotIn("Flask", sent)
+                if user != self.f.applicant:
+                    self.assertEqual(self.f.mutate(user, "/api/personal-ai/practice", body=self.ask).status_code, 403)
+            self.assertEqual(self.f.mutate(user, "/api/personal-ai", body=dict(
+                action="remove",revision=self.ask["revision"])).status_code, 200)
+        self.assertNotIn("Use concrete outcomes.", self.f.applicant.get(self.report).text)
+        self.assertIsNone(self.f.admin.get("/api/integrations").json["personal"]["active"])
+
+    def test_provider_failure_is_not_successful_verification(self):
+        self.setup_key()
+        with patch.object(AI.P, "request_json", side_effect=AI.P.ProviderError("HTTP 403 " + self.key)):
+            res = self.f.mutate(self.uid, "/api/personal-ai/test", body=self.ask)
+            self.assertEqual(res.status_code, 502)
+            self.assertIn("rejected", res.json["error"])
+            self.assertNotIn(self.key, res.text)

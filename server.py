@@ -340,7 +340,7 @@ def create_app(overrides=None):
             "csrf": session["csrf"],
             "demoEnabled": not user and app.config["DEMO_ENABLED"],
             "aiEnabled": ai_providers.external(db()),
-            "personalAI": bool(user and user["role"] != "admin" and ai_web.personal.enabled(app)),
+            "personalAI": bool(user and ai_web.personal.enabled(app)),
             "chatFirst": ai_providers.preference(db(), "private") == "chatgpt",
             "chatReview": bool(user and user["role"] != "admin" and ai_web.chat_ready(db(), app)),
             "recruiterSignup": not user and bool(app.config["RECRUITER_INVITE"]),

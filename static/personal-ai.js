@@ -1,23 +1,53 @@
 // The key goes from this password field to a same-origin POST. No browser storage.
-function personalSettings(config) {
+suitePages['api-key'] = () => intro('API Key',
+  'Connect your own AI provider for this sign-in. Your key is never shared with other accounts.', aiRefresh()) +
+  '<div class="pa-page">' + aiShell() + '</div>';
+
+function apiTest(config) {
+  const {active,options,testQuestion} = config;
+  return `<div class="pa-test">
+    <h3>Test your connection</h3>
+    <p>${e(testQuestion)}</p>
+    <small>Test API sends this sample question to ${e(options[active.provider])} using your saved key. No resume is sent. Provider charges may apply.</small>
+    ${tool('Test API','pa-test','play-circle','btn primary',active.revision)}
+    <div data-pa-result role="status" hidden></div>
+    ${role === 'admin' ? '<small>This test is private. It does not change server credentials or other users’ settings.</small>' :
+      role === 'applicant' ? '<a class="text-button" href="#resume">Open my resume →</a>' : '<a class="text-button" href="#candidates">Open candidates →</a>'}
+  </div>`;
+}
+toolHandlers['pa-test'] = async (revision, btn) => {
+  const result = btn.closest('.pa-test').querySelector('[data-pa-result]');
+  result.hidden = false;
+  result.textContent = 'Waiting for a response from your provider…';
+  try {
+    const response = await post('/personal-ai/test', {revision, consent:true});
+    result.innerHTML = `<strong>API test passed · ${e(response.model)}</strong><p dir="auto">${e(response.answer)}</p>`;
+  } catch (error) {
+    result.innerHTML = `<strong>API test failed</strong><p class="form-error">${e(error.message)}</p>`;
+  }
+};
+function personalSettings(config, expanded = false) {
   if (!config) return '';
   const {active, options} = config;
-  const list = 'models-' + Math.random().toString(36).slice(2);
+
   return `<div class="pa-settings">
     ${active ? `<div class="pa-active"><strong>${e(options[active.provider])} · ${e(active.model)}</strong>
       ${tool('Remove key','pa-remove','','text-button',active.revision)}</div>` : ''}
-    <details><summary>${active ? 'Change provider, model or key' : 'Use my API key · Get answers here'}</summary>
+    ${active && expanded ? apiTest(config) : ''}
+    <details ${expanded && !active ? 'open' : ''}><summary>${active ? 'Change provider, model or key' : 'Use my API key · Get answers here'}</summary>
       <form data-sh="pa-connect" autocomplete="off" class="pa-form">
         <p>Choose a provider you trust. Use a restricted API key with a spending limit where available. A chat subscription or password cannot be used here.</p>
         <div class="coach-selects">
-          ${selectBox('Provider','service',Object.entries(options),active?.provider || 'openai')}
+          ${selectBox('Provider','service',Object.entries(options),active?.provider || 'gemini')}
           ${field('API key','credential','','password','autocomplete="new-password" minlength="12" maxlength="1024" required spellcheck="false" placeholder="Paste your provider key"')}
         </div>
         <div class="pa-model">
-          ${field('Text model ID','model',active?.model || '','text',`list="${list}" maxlength="160" required autocomplete="off" spellcheck="false" placeholder="Load models or enter the exact ID"`)}
+          ${field('Text model ID','model',active?.model || '','text',`maxlength="160" required autocomplete="off" spellcheck="false" placeholder="Enter a model ID"`)}
           ${tool('Load models','pa-models','arrow-repeat')}
         </div>
-        <datalist id="${list}"></datalist>
+        <label class="field" data-pa-choices hidden>Available models
+          <select name="available"></select>
+        </label>
         <small data-pa-info role="status">Load models sends the key to the selected provider without your document. You can also enter a model ID manually.</small>
         <p class="form-error" role="alert" hidden></p>
         <div class="rc-submit"><small>SmartHire encrypts one key per sign-in. Remove it here or sign out to delete it. Saving a key does not run a review.</small>
@@ -27,12 +57,18 @@ function personalSettings(config) {
   </div>`;
 }
 function clearModels(form) {
-  form.querySelector('datalist').replaceChildren();
+  form.elements.available.replaceChildren();
+  form.querySelector('[data-pa-choices]').hidden = true;
   form.querySelector('[data-pa-info]').textContent = 'Load models or enter a text model ID from this provider.';
   formError(form, '');
 }
 document.addEventListener('change', ({target}) => {
-  if (target.name !== 'service' || target.form?.dataset.sh !== 'pa-connect') return;
+  if (target.form?.dataset.sh !== 'pa-connect') return;
+  if (target.name === 'available') {
+    target.form.elements.model.value = target.value;
+    return;
+  }
+  if (target.name !== 'service') return;
   target.form.elements.credential.value = '';
   target.form.elements.model.value = '';
   clearModels(target.form);
@@ -50,12 +86,12 @@ toolHandlers['pa-models'] = async (_,btn) => {
   try {
     const data = await post('/personal-ai', {action:'models', key, provider});
     if (!form.isConnected || service.value !== provider || credential.value.trim() !== key) return;
-    form.querySelector('datalist').replaceChildren(...data.models.map(id => new Option(id,id)));
+    form.elements.available.replaceChildren(new Option('Select a text model', ''), ...data.models.map(id => new Option(id,id)));
+    form.querySelector('[data-pa-choices]').hidden = !data.models.length;
     info.textContent = data.models.length ? 'Choose a text model from the list or type its ID. Some models may not support text.' : 'No list available. Enter a text model ID manually.';
-    model.focus();
-    model.showPicker?.();
+    (data.models.length ? form.elements.available : model).focus();
   } catch (err) {
-    if (err.name !== 'NotAllowedError') info.textContent = err.message + ' You can enter a model ID manually.';
+    if (service.value === provider && credential.value.trim() === key) info.textContent = err.message + ' You can enter a model ID manually.';
   }
 };
 async function refreshPersonal(el, message) {
@@ -70,7 +106,7 @@ formHandlers['pa-connect'] = async ({service,credential,model}, _, form) => {
   const key = credential.trim();
   form.elements.credential.value = '';
   await post('/personal-ai',{action:'connect',provider:service,key,model});
-  await refreshPersonal(form, 'Key saved for this sign-in. Send a question to use it.');
+  await refreshPersonal(form, 'Key saved for this sign-in. Test it on the API Key page.');
 };
 toolHandlers['pa-remove'] = async (revision,btn) => {
   await post('/personal-ai',{action:'remove',revision});
@@ -130,8 +166,8 @@ toolHandlers['pa-practice'] = async (topic, btn) => {
   }
   const {active,options} = await api('/personal-ai');
   if (!btn.isConnected) return;
-  if (!active) return box('Use your API key','Add a key in AI workspace, then return here.',
-    '<a class="btn primary" href="#ai-work" data-rc-work>AI workspace</a>');
+  if (!active) return box('Use your API key','Add a key on the API Key page, then return here.',
+    '<a class="btn primary" href="#api-key" data-rc-work>API Key</a>');
   box('Review with ' + options[active.provider], active.model,
     shForm('pa-preview', field('Edit before sending','question',prompt,'area','required dir="auto" rows="7" maxlength="6900"') +
     languageField() + '<label class="pa-consent"><input name="consent" type="checkbox" required>Send this text using my key. Provider charges may apply. SmartHire will display this answer without saving it.</label>', 'Get answer here', active.revision));

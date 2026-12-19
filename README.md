@@ -10,7 +10,7 @@ Use the smallest available machine and check your personal [included usage](http
 
 ## Direct answers with your own API key
 
-Open **AI workspace → Use my API key** or the same control in **My resume** after a review. Choose your provider, enter a restricted API key and select **Load models** or enter a text model ID. Select **Use for this session**. Loading a list checks access to model metadata only. Saving a key does not verify quota or model access.
+Choose **API Key** in the main menu or Settings. Applicants and recruiters can also use AI workspace. Choose your provider, enter a restricted API key and select **Load models** or enter a text model ID. Select **Use for this session**. Loading a list checks access to model metadata only. After saving, **Test API** sends the displayed sample question to the chosen model. It can use provider credits. Only a successful reply verifies generation. Administrators can test their own key without changing the server configuration or accessing any applicant data.
 
 Choose **Full review**, **ATS check**, **Interview prep** or ask your own question. Review what will be shared, confirm and select **Get answer here**. The response stays in your private review and AI workspace. Recruiters can draft job-based questions without sending applicant files. The standalone ATS and mock interview screens offer editable requests and display temporary replies. Quick guide and the existing ChatGPT connector remain available separately.
 

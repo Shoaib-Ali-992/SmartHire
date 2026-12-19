@@ -152,7 +152,7 @@ def setup(app, db, account, require, limit):
     @app.get("/api/integrations")
     @require("admin")
     def integrations(user):
-        return jsonify(admin_view())
+        return jsonify(**admin_view(), personal=personal.settings(db(), app, user))
 
     @app.post("/api/integrations")
     @require("admin")

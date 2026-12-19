@@ -386,3 +386,19 @@
 .pa-consent input { width: 17px; height: 17px; flex: none; margin-top: 2px; accent-color: var(--accent); }
 .pa-settings [hidden], .rc-ask [hidden] { display:none; }
 .pa-settings .form-error { color: #a62c45; }
+.pa-page { max-width: 820px; }
+.pa-page .pa-settings, .ai-panel > .pa-settings {
+  background: var(--paper);
+  padding: clamp(16px, 3vw, 28px);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+.pa-page summary, .ai-panel > .pa-settings summary { font-size: 16px; }
+.pa-test { display: grid; gap: 12px; margin: 16px 0; padding: 18px; background: var(--app); border-radius: 12px; }
+.pa-test h3 { font-size: 15px; }
+.pa-test .btn { justify-self: start; }
+.pa-test [data-pa-result] { border-inline-start: 3px solid var(--accent); padding-inline-start: 12px; font-size: 14px; }
+.pa-test [data-pa-result] p { color: var(--ink); white-space: pre-wrap; margin-top: 6px; }
+.pa-test [data-pa-result] .form-error { color: #b53b54; }
+.pa-settings .field { min-width: 0; }
+.pa-settings input, .pa-settings select { direction: ltr; }

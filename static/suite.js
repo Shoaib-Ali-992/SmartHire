@@ -953,6 +953,7 @@ function settingsPage() {
   const h = state.hub,
     p = h.profile,
     owner = role === 'recruiter';
+  const apiLink = demo ? '' : '<a class="btn secondary" href="#api-key">' + icon('key') + ' API Key</a>';
   const security = card(
     'Account security',
     demo
@@ -965,7 +966,7 @@ function settingsPage() {
           ) +
           (role === 'admin' ? '' : tool('Delete account', 'delete-account', 'trash', 'text-button')),
   );
-  if (role === 'admin') return intro('Settings','Administrator account') + '<div class="sh-stack">' + card('AI integrations',textLink('Manage integrations','integrations'),'Choose providers, verify connections and configure the review queue.') + security + '</div>';
+  if (role === 'admin') return intro('Settings','Administrator account',apiLink) + '<div class="sh-stack">' + card('AI integrations',textLink('Manage integrations','integrations'),'Choose providers, verify connections and configure the review queue.') + security + '</div>';
   const filled =
     [
       p.about,
@@ -977,7 +978,7 @@ function settingsPage() {
     intro(
       'Settings',
       'Manage your profile, privacy and plan.',
-      tool('Privacy & terms', 'legal', 'shield-check'),
+      actionRow(apiLink, tool('Privacy & terms', 'legal', 'shield-check')),
     ) +
     `<div data-workbench>${split(
       card(
