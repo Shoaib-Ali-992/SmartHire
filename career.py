@@ -203,10 +203,12 @@ def render_pdf(data, kind, theme):
     return buffer
 
 
-def compatibility(text, skills):
+def compatibility(text, skills, *, preview=True):
     sections = resume_sections(text)
     lines = text.splitlines()
     score, matched, missing, _ = find_evidence(text, skills)
+    work = "\n".join(sections["experience"] + sections["projects"])
+    _, demonstrated, listed, _ = find_evidence(work, matched)
     checks = [
         ('Readable text', len(text.split()) >= 35, 'Use a searchable, text-based file with enough context.'),
         (
@@ -235,6 +237,11 @@ def compatibility(text, skills):
             'Include a concrete measure of scale or impact if you have one.',
         ),
     ]
+    if matched:
+        checks.append((
+            'Skills in work examples', not listed,
+            'Show where you used ' + ', '.join(listed[:6]) + ' in a project or role, if accurate.'
+        ))
     if skills:
         checks.append(
             (
@@ -249,7 +256,9 @@ def compatibility(text, skills):
         matched=matched,
         missing=missing,
         match=score,
-        preview=text[:8500],
+        in_examples=demonstrated,
+        listed_only=listed,
+        **({"preview": text[:8500]} if preview else {}),
     )
 
 

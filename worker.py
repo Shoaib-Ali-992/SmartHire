@@ -121,6 +121,8 @@ def review_one(conn):
     try:
         text = extract_text(item["kind"], unlock(item["resume"]))
         analysis = ai_providers.analyze(conn, "private", text, json.loads(item["target"]), item["name"])
+        from career import compatibility
+        analysis["ats"] = compatibility(text, json.loads(item["target"])["skills"], preview=False)
         analysis.pop("questions", None)
         result, status, issue = json_text(analysis), "Ready", None
     except ResumeError as error:
@@ -149,7 +151,7 @@ def answer_one(conn):
         item = conn.execute(
             """SELECT q.id,q.question,r.result,r.target FROM ai_questions q
             JOIN private_reviews r ON r.id=q.review_id AND r.processing='Ready'
-            WHERE q.response_id IS NULL AND q.local_answer IS NULL AND q.lease_until<=?
+            WHERE q.response_id IS NULL AND q.local_answer IS NULL AND q.share=0 AND q.lease_until<=?
             ORDER BY q.created LIMIT 1""", (now_seconds,)
         ).fetchone()
         if not item:
@@ -158,14 +160,14 @@ def answer_one(conn):
         conn.execute("UPDATE ai_questions SET lease_until=? WHERE id=?", (until, item["id"]))
     try:
         answer = answer_question(unlock(bytes(item["question"])).decode(), json.loads(item["result"]),
-                                 json.loads(item["target"]), ai_records.enabled(conn, "mini"))
+                                 json.loads(item["target"]), ai_providers.active(conn, "private") == "mini")
     except Exception as exc:
         LOG.warning("Local question unavailable (%s)", type(exc).__name__)
         answer = {"source": "SmartHire", "text": "Open your resume review and practice guide for this file."}
     with write(conn):
         conn.execute(
             """UPDATE ai_questions SET local_answer=?,lease_until=0
-            WHERE id=? AND lease_until=? AND response_id IS NULL""",
+            WHERE id=? AND lease_until=? AND response_id IS NULL AND share=0""",
             (protect(json_text(answer).encode()), item["id"], until),
         )
     return True

@@ -340,6 +340,7 @@ def create_app(overrides=None):
             "csrf": session["csrf"],
             "demoEnabled": not user and app.config["DEMO_ENABLED"],
             "aiEnabled": ai_providers.external(db()),
+            "chatFirst": ai_providers.preference(db(), "private") == "chatgpt",
             "chatReview": bool(user and user["role"] != "admin" and ai_web.chat_ready(db(), app)),
             "recruiterSignup": not user and bool(app.config["RECRUITER_INVITE"]),
             "sourceAvailable": not user and bool(app.config["DOWNLOADS"]),
@@ -734,7 +735,10 @@ def create_app(overrides=None):
             raise ApiError("Add at least one required skill for this role.")
         else:
             title = "General resume review"
-        return {"title": title, "skills": skills, "description": ""}
+        description = body.get("description", "")
+        if not isinstance(description, str) or len(description) > 4500:
+            raise ApiError("Use a job description of up to 4,500 characters.")
+        return {"title": title, "skills": skills, "description": description.strip()}
 
     def schedule_review(user_id, revision, target):
         target = json_text(target)
@@ -775,7 +779,7 @@ def create_app(overrides=None):
         row = (
             db()
             .execute(
-                """SELECT r.result,r.processing FROM private_reviews r JOIN private_resumes p
+                """SELECT r.result,r.processing,r.target,r.revision FROM private_reviews r JOIN private_resumes p
                ON r.applicant_id=p.applicant_id AND p.revision=r.revision WHERE r.applicant_id=? AND r.id=?""",
                 (user["id"], str(review_id)),
             )
@@ -785,7 +789,21 @@ def create_app(overrides=None):
             raise ApiError("This review is unavailable.", 404)
         if row["processing"] != "Ready":
             raise ApiError("This review is not ready yet.", 409)
-        return jsonify(json.loads(row["result"]))
+        report = json.loads(row["result"])
+        # Older reviews lack the checklist. Never substitute a newer resume or overwrite a saved review.
+        if "ats" not in report:
+            from career import compatibility
+            file = db().execute(
+                "SELECT kind,resume FROM private_resumes WHERE applicant_id=? AND revision=?",
+                (user["id"], row["revision"]),
+            ).fetchone()
+            if file:
+                try:
+                    text = extract_text(file["kind"], unlock(bytes(file["resume"])))
+                    report["ats"] = compatibility(text, json.loads(row["target"])["skills"], preview=False)
+                except ResumeError:
+                    pass  # A previously saved review remains readable if extraction fails.
+        return jsonify(report)
 
     @app.post("/api/demo/review")
     def demo_review():
@@ -803,7 +821,9 @@ def create_app(overrides=None):
             text = extract_text(kind, data)
         except ResumeError as error:
             raise ApiError(str(error), 422) from error
+        from career import compatibility
         result = analyze_text(text, target, allow_providers=False)
+        result["ats"] = compatibility(text, target["skills"], preview=False)
         result.pop("questions", None)
         return jsonify(result=result, target=target, filename=filename, size=len(data), id=str(uuid4()))
 

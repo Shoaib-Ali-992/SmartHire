@@ -135,8 +135,9 @@ function integrationPage(data) {
     connectorSetup(data) +
     card(
       'Processing preferences',
-      routing,
-      'Local checks run on this server. On-demand work starts in the linked app. API processing runs automatically and may incur charges. A failed provider leaves local checks available.',
+      routing + (!demo && data.items.some(x => x.id === 'chatgpt' && x.enabled && x.configured)
+        ? tool('Select ChatGPT for all reviews', 'chat-routes', 'chat-square-text') : ''),
+      'ChatGPT reviews start in your linked chat. SmartHire checks readable text and skills immediately. API routes require a separate account and can incur charges.',
     ) +
     `<section><div class="ai-group"><h2>Connectors</h2><span>User initiated</span></div><div class="ai-grid">${data.items
       .filter((p) => p.mode === 'connector')

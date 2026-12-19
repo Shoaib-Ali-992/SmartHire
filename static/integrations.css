@@ -325,3 +325,44 @@
   .rc-panel textarea, .rc-upload textarea { font-size: 16px; }
 }
 
+
+/* Coaching controls follow the width of the current panel, including dialogs. */
+.coach-audit {
+  display: grid;
+  gap: 16px;
+  padding: clamp(16px, 2vw, 25px);
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.coach-audit p, .coach-audit small { color: var(--muted); font-size: 13px; }
+.coach-audit h3 { font-size: 13px; margin-bottom: 6px; }
+.coach-audit summary { color: var(--accent-dark); cursor: pointer; font-weight: 650; }
+.coach-columns, .coach-selects {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+}
+.coach-columns > div { background: var(--app); border: 1px solid var(--border); border-radius: 10px; padding: 15px; }
+.coach-columns > div:first-child { border-inline-start: 3px solid #219477; }
+.coach-columns > div:nth-child(2) { border-inline-start: 3px solid #cb842e; }
+.coach-columns > div:last-child { border-inline-start: 3px solid var(--accent); }
+.coach-check { display: flex; align-items: baseline; gap: 12px; border-bottom: 1px solid var(--border); padding: 12px 0; }
+.coach-priority { padding: 12px 16px; background: var(--purple-bg); border-radius: 9px; font-size: 13px; }
+.coach-priority b { color: var(--accent-dark); margin-inline-end: 8px; }
+.coach-selects label { min-width: 0; }
+.coach-selects [hidden], .rc-submit [hidden] { display: none; }
+.rc-upload .rc-options { margin: 4px 0 8px; }
+.rc-upload .field, .rc-upload { min-width: 0; }
+.coach-actions { margin-top: 18px; }
+.rc-handoff [data-rc-prompt] { overflow-wrap:anywhere; white-space:pre-wrap; }
+.rc-handoff textarea { min-height: 180px; font-size: 14px; line-height: 1.55; }
+.rc-heading .ai-pill { white-space:normal; }
+@media(max-width:640px) {
+  .coach-audit .rc-heading > div:nth-child(2) { flex: 1 1 145px; }
+  .coach-columns { grid-template-columns: minmax(0,1fr); }
+  .rc-upload .rc-choice, .rc-ask .rc-choice { flex: 1 1 120px; min-height: 38px; }
+  .coach-selects select, .rc-handoff textarea { font-size: 16px; }
+}
+.coach-mock { margin-top: 18px; }
+.coach-mock .btn { justify-self: start; }
+.rc-ask textarea, .rc-upload textarea { field-sizing: content; max-height: 270px; }

@@ -29,7 +29,7 @@ def configured(env):
         "SH_TRUSTED_HOSTS": domain + ",healthcheck.railway.app,127.0.0.1,localhost",
         "SH_PUBLIC_URL": "https://" + domain,
         "SH_BEHIND_PROXY": "1",
-        "SH_LOCAL_AI": "1",
+        "SH_LOCAL_AI": "0",
         "SH_EXTERNAL_AI": "0",
         "SH_AI_DAILY_LIMIT": "0",
         "SH_RESUME_RETENTION_DAYS": "7",

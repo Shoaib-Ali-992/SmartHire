@@ -130,7 +130,7 @@ def setup(app, db, account, require, limit):
         return dict(
             items=items,
             features=P.FEATURES,
-            routes={k: R.setting(c, "route." + k, "mini") for k in P.FEATURES},
+            routes={k: P.preference(c, k) for k in P.FEATURES},
             queue=R.setting(c, "queue") == "1",
             endpoint=O.origin(app) + "/mcp" if O.origin(app) else "",
         )
@@ -145,7 +145,7 @@ def setup(app, db, account, require, limit):
                 for p, title in P.LABELS.items()
             ],
             features=P.FEATURES,
-            routes={k: "mini" for k in P.FEATURES},
+            routes={k: "chatgpt" for k in P.FEATURES},
         )
 
     @app.get("/api/integrations")
@@ -230,7 +230,7 @@ def setup(app, db, account, require, limit):
                 for g in c.execute("SELECT id FROM ai_grants WHERE provider=?", (p,)).fetchall():
                     R.release(c, g["id"])
                 for feature in P.FEATURES:
-                    if R.setting(c, "route." + feature, "mini") == p:
+                    if P.preference(c, feature) == p:
                         R.put(
                             c,
                             "route." + feature,
@@ -282,6 +282,7 @@ def setup(app, db, account, require, limit):
         except R.Refused as exc:
             raise ApiError("This review is no longer available. Refresh the page.", 404) from exc
         return jsonify(access=chat_access(c, app, uid), question=question, task=task,
+                       preferred=P.preference(c, "private" if kind == "resume" else "interview"),
                        results=results, version=ref["resume_version"])
 
     @app.post("/api/ai-report/resume/<uuid:record_id>")
@@ -298,7 +299,7 @@ def setup(app, db, account, require, limit):
                 if not chat_ready(c, app):
                     raise ApiError("ChatGPT is currently disabled.", 409)
                 if not c.execute(
-                    "UPDATE ai_questions SET share=1 WHERE id=? AND review_id=? AND response_id IS NULL",
+                    "UPDATE ai_questions SET share=1,local_answer=NULL WHERE id=? AND review_id=? AND response_id IS NULL",
                     (required_string(body, "id", 80), rid),
                 ).rowcount:
                     raise ApiError("This question is no longer open.", 409)
@@ -372,7 +373,7 @@ def setup(app, db, account, require, limit):
             providers=P.LABELS,
             connectors=[p for p in P.CONNECTORS if R.enabled(c, p) and P.configured(p, app)],
             routes={
-                label: R.setting(c, "route." + k, "mini")
+                label: P.preference(c, k)
                 for k, label in P.FEATURES.items()
                 if (k == "private") != rec
             },

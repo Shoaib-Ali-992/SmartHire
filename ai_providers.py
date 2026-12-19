@@ -116,11 +116,22 @@ def mode(p):
     return "api" if p in APIS else "connector" if p in CONNECTORS else "local"
 
 
-def active(c, feature):
-    p = R.setting(c, "route." + feature, "mini")
-    if p not in LABELS or not R.enabled(c, p) or p in CONNECTORS:
+def preference(c, feature):
+    """Reflect the actual workflow, including older Railway installs with MiniLM selected."""
+    selected = R.setting(c, "route." + feature)
+    if not selected or (selected == "mini" and not R.enabled(c, "mini")):
+        if R.enabled(c, "chatgpt"):
+            return "chatgpt"
         return "mini" if R.enabled(c, "mini") else "rules"
-    return p
+    if selected in LABELS and R.enabled(c, selected):
+        return selected
+    return "rules"
+
+
+def active(c, feature):
+    # The worker must never impersonate a connector or silently substitute MiniLM.
+    p = preference(c, feature)
+    return "rules" if p in CONNECTORS else p
 
 
 def external(c):

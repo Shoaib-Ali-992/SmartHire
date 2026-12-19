@@ -1388,9 +1388,9 @@ document.addEventListener('change', async event => {
   if (control.name === 'scope') {
     const fields = control.form.querySelector('.custom-target');
     fields.hidden = control.value !== 'custom';
-    fields.querySelectorAll('input').forEach(input => {
+    fields.querySelectorAll('input, textarea').forEach(input => {
       input.disabled = fields.hidden;
-      input.required = !fields.hidden;
+      input.required = !fields.hidden && input.name !== 'description';
     });
   }
   if (control.name === 'savedResume') {

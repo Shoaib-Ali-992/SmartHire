@@ -113,7 +113,7 @@ def ask(conn, review_id, question, share=False):
         raise Refused("Use a question of up to 800 characters without contact details.")
     existing = pending(conn, review_id)
     if existing:
-        if existing["question"] == question:
+        if existing["question"] == question and bool(existing["share"]) == bool(share):
             return existing["id"]
         raise Refused("Finish or cancel your current question first.")
     qid = str(uuid4())
@@ -137,18 +137,26 @@ def pending(conn, review_id):
 
 def connector_question(conn, ref):
     review = conn.execute(
-        "SELECT id,target FROM private_reviews WHERE applicant_id=? AND revision=?",
+        "SELECT id,target,result FROM private_reviews WHERE applicant_id=? AND revision=?",
         (ref["owner"], ref["resume_version"]),
     ).fetchone()
     if not review or not (question := pending(conn, review["id"])) or not question["share"]:
         return None
     target = json.loads(review["target"])
+    # No raw extraction, profile or contact data in the diagnostic summary.
+    ats = (json.loads(review["result"]) if review["result"] else {}).get("ats", {})
     return {
+        "screening_checks": {
+            "passed": [name for name, passed, _ in ats.get("checks", []) if passed],
+            "needs_review": [name for name, passed, _ in ats.get("checks", []) if not passed],
+            **{key: [clean(skill, ref["name"]) for skill in ats.get(key, [])]
+               for key in ("in_examples", "listed_only", "missing")},
+        },
         "id": question["id"],
         "question": clean(question["question"], ref["name"]),
         "target": clean(target["title"]),
         "skills": [clean(s) for s in target.get("skills", [])],
-        "requirements": clean(target.get("description", ""))[:4500],
+        "requirements": clean(target.get("description", ""), ref["name"])[:4500],
     }
 
 

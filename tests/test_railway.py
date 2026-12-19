@@ -24,6 +24,7 @@ class Railway(unittest.TestCase):
         self.assertEqual(settings["SH_PUBLIC_URL"], "https://smart-hire-example.up.railway.app")
         self.assertEqual(settings["PORT"], "8080")
         self.assertEqual(settings["SH_EXTERNAL_AI"], "0")
+        self.assertEqual(settings["SH_LOCAL_AI"], "0")
         self.assertEqual(settings["SH_AI_DAILY_LIMIT"], "0")
         self.assertEqual(settings["SH_DEMO_ENABLED"], "0")
         self.assertNotIn("OPENAI_API_KEY", settings)

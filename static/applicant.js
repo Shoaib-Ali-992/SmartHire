@@ -328,7 +328,8 @@ function targetPicker() {
     <div class="custom-target" hidden>
       <label class="field">Target role<input name="title" placeholder="e.g. Data analyst" maxlength="100" disabled></label>
       <label class="field">Required skills<input name="skills" maxlength="550" placeholder="SQL, Excel, Tableau" disabled></label>
-      <small>Separate skills with commas. Use requirements from a job description.</small>
+      <small>Separate skills with commas. Include only requirements listed for this job.</small>
+      <label class="field">Job description (optional)<textarea name="description" rows="4" maxlength="4500" placeholder="Paste the role responsibilities and requirements. Leave out contact details." disabled></textarea></label>
     </div>`;
 }
 
@@ -337,6 +338,7 @@ function selectedTarget(form) {
   if (scope === 'general') return {};
   if (scope === 'custom') return {
     title: form.elements.title.value.trim(),
+    description: form.elements.description.value.trim(),
     skills: form.elements.skills.value.split(',').map(s => s.trim()).filter(Boolean),
   };
   const job = getJob(scope);
@@ -392,9 +394,9 @@ function myResumePage() {
       <section class="panel coach-benefits">
         <h2>What you’ll get</h2>
         ${[
-          ['graph-up', 'A rating out of 100', 'See how your writing and examples contribute to your score. Choose a target to check job requirements.'],
+          ['graph-up', 'Resume rating and ATS checks', 'Check readable text and section headings. Compare skills against a job and see which need examples.'],
           ['pencil-square', 'Specific edits', 'Find missing details, weak bullets and examples worth highlighting.'],
-          ['chat-square-text', 'An interview practice guide', 'Rehearse questions, check suggested answer structures and download your guide.'],
+          ['chat-square-text', 'Interview questions and answers', 'Prepare tailored questions with ChatGPT, rehearse your answers and download feedback.'],
         ].map(([glyph, title, copy]) => `<div>${square(glyph, 'purple')}<div><h3>${title}</h3><p>${copy}</p></div></div>`).join('')}
       </section>
     </div>`;
@@ -436,10 +438,11 @@ function myResumePage() {
       </div>
     </section>
     <div class="coach-tools">
-      <span>${icon('shield-lock')} Private · ${escapeHtml(candidate.source)}</span>
+      <span>${icon('shield-lock')} Private · ${escapeHtml(candidate.source === 'Local rules' ? 'SmartHire checklist' : candidate.source)}</span>
       ${demo ? '' : button('Change review target', 'change-target', 'arrow-repeat')}
     </div>
     ${reviewChatPanel('resume', review.id)}
+    ${candidate.ats && !privatePractice ? atsFindings(candidate.ats) : ''}
     <div class="review-nav">
       ${button('Resume review', 'feedback-private', 'file-earmark-check', privatePractice ? 'secondary' : 'primary')}
       ${button('Interview prep', 'interview-private', 'chat-square-text', privatePractice ? 'primary' : 'secondary')}
@@ -492,7 +495,11 @@ async function savePrivateFile(form, submit) {
   if (submit) submit.textContent = saving ? 'Saving…' : 'Reviewing…';
   try {
     const target = selectedTarget(form);
-    const question = String(body.get('question') || '').trim();
+    const question = demo ? '' : coachQuestion(form);
+    if (question && sessionInfo.chatFirst && sessionInfo.chatReview) {
+      body.set('question',question);
+      body.set('share','yes');
+    }
     if (saving && question) throw new Error('Choose review to include your question, or clear the question to save only.');
     if (!saving) body.set('target', JSON.stringify(target));
     if (demo) {

@@ -322,7 +322,7 @@ function builderPage() {
           'Create drafts',
         ),
       ),
-      `<div id="sh-draft" class="sh-stack">${card('Document preview', empty('Add your experience', 'The local model orders examples by relevance and suggests clearer wording.', 'file-earmark-text'))}</div>`,
+      `<div id="sh-draft" class="sh-stack">${card('Document preview', empty('Add your experience', 'Review examples, refine your wording and check the facts before exporting.', 'file-earmark-text'))}</div>`,
     )} </div>`
   );
 }
@@ -442,15 +442,10 @@ function careerPage() {
 }
 formHandlers.ats = async (_, id, form, data) => {
   const result = await post('/tools/ats', data);
-  $sh('#ats-output').innerHTML =
-    pct('Readability score', result.score) +
-    result.checks
-      .map(([name, pass, note]) =>
-        line(
-          `<b>${icon(pass ? 'check-circle' : 'exclamation-circle')} ${e(name)}</b>${pass ? '' : `<p>${e(note)}</p>`}`,
-        ),
-      )
-      .join('') +
+  if (!form.isConnected) return;
+  const target = $sh('#ats-output');
+  target.assessment = result;
+  target.innerHTML = atsFindings(result) + tool('Review with ChatGPT','coach-ats','chat-square-text','btn primary') +
     `<details><summary>Preview extracted text</summary><pre>${e(result.preview)}</pre></details><small>Different tracking systems may read the same document differently.</small>`;
 };
 let matches = [];
@@ -532,14 +527,14 @@ function mockPage() {
       card(
         'How it works',
         `<p>Answer three core questions and a follow-up based on your first answer. Review the feedback after each response and download your report at the end.</p>
-        <p>The local model estimates relevance. A checklist looks for reasoning, actions and results in English. Use the score to guide your practice.</p>
+        <p>Get a quick structure check in English or open your answer in ChatGPT for detailed feedback. You choose what to share.</p>
         <a href="#resume" class="text-button">Practice from a resume review ${icon('arrow-right')}</a>`,
       ),
-    )}</div>`
+    )}${practiceSession ? '' : customInterviewPanel()}</div>`
   );
 }
-function startPractice(title, questions) {
-  practiceSession = { title, questions: questions.slice(0, 3), rounds: [], feedback: false };
+function startPractice(title, questions, fromChat = false, custom = false) {
+  practiceSession = { title, fromChat, custom, questions: questions.slice(0, fromChat || custom ? 20 : 3), rounds: [], feedback: false };
   go('mock');
 }
 toolHandlers['practice-review'] = () =>
@@ -581,12 +576,12 @@ function paintPractice() {
         `<h3>${e(last.question)}</h3><p>${e(last.answer)}</p>` +
           tool(q ? 'Next question' : 'View report', 'next', 'arrow-right', 'btn primary'),
       ),
-      card('Feedback', feedbackBlock(last)),
+      card('Quick structure check', feedbackBlock(last) + tool('Review answer with ChatGPT','coach-answer','chat-square-text','btn primary')),
     );
   } else if (q) {
     target.innerHTML = split(
       card(
-        `Question ${s.rounds.length + 1} · ${e(s.title)}`,
+        `Question ${s.rounds.length + 1} · ${s.fromChat ? 'ChatGPT · ' : ''}${e(s.title)}`,
         `<h2>${e(q)}</h2>` +
           shForm(
             'answer',
@@ -626,7 +621,7 @@ formHandlers.answer = async (data) => {
   const result = await post('/tools/answer', { topic: s.title, question, answer: data.answer });
   if (s !== practiceSession) return;
   s.rounds.push({ ...result, question, answer: data.answer });
-  if (s.rounds.length === 1) s.questions.splice(1, 0, result.follow);
+  if (!s.fromChat && !s.custom && s.rounds.length === 1) s.questions.splice(1, 0, result.follow);
   s.feedback = true;
   paintPractice();
 };
@@ -658,7 +653,7 @@ toolHandlers['practice-report'] = () =>
 toolHandlers.dictate = (_, btn) => {
   const dictation = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
   const input = $sh('[name=answer]', btn.form);
-  dictation.lang = 'en-US';
+  dictation.lang = urdu ? 'ur-PK' : 'en-US';
   dictation.onresult = (ev) => {
     input.value = (input.value + ' ' + ev.results[0][0].transcript).trim().slice(0, 5000);
   };
@@ -1440,6 +1435,22 @@ const translations = {
   'Explore with sample data': 'مثالی ڈیٹا کے ساتھ آزمائیں',
   'Applicant demo': 'امیدوار کا ڈیمو',
   'Recruiter demo': 'ریکروٹر کا ڈیمو',
+  'ChatGPT resume coach': 'ChatGPT ریزیومے کوچ',
+  'Full review': 'مکمل جائزہ',
+  'ATS check': 'اے ٹی ایس چیک',
+  'Rewrite bullets': 'نکات بہتر کریں',
+  'Self-introduction': 'اپنا تعارف',
+  'Answer language': 'جواب کی زبان',
+  'Review with': 'جائزہ لینے کا طریقہ',
+  'Prepare ChatGPT review': 'ChatGPT کے لیے درخواست بنائیں',
+  'Review with ChatGPT': 'ChatGPT سے جائزہ لیں',
+  'Review answer with ChatGPT': 'ChatGPT سے جواب چیک کریں',
+  'Practice these questions': 'ان سوالات کی مشق کریں',
+  'Download feedback': 'فیڈبیک ڈاؤن لوڈ کریں',
+  'ATS readability': 'اے ٹی ایس کے لیے متن کی جانچ',
+  'In work examples': 'کام کی مثالوں میں موجود',
+  'Listed without examples': 'مثال کے بغیر درج',
+  'Not found in the text': 'متن میں نہیں ملا',
   'Administrator demo': 'منتظم کا ڈیمو',
   'Download application source': 'ایپ کا سورس کوڈ ڈاؤن لوڈ کریں',
   'Privacy & terms': 'رازداری اور شرائط',
