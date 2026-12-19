@@ -396,7 +396,7 @@ function myResumePage() {
         ${[
           ['graph-up', 'Resume rating and ATS checks', 'Check readable text and section headings. Compare skills against a job and see which need examples.'],
           ['pencil-square', 'Specific edits', 'Find missing details, weak bullets and examples worth highlighting.'],
-          ['chat-square-text', 'Interview questions and answers', 'Prepare tailored questions with ChatGPT, rehearse your answers and download feedback.'],
+          ['chat-square-text', 'Interview questions and answers', 'Prepare tailored questions with your AI provider or ChatGPT, rehearse your answers and download feedback.'],
         ].map(([glyph, title, copy]) => `<div>${square(glyph, 'purple')}<div><h3>${title}</h3><p>${copy}</p></div></div>`).join('')}
       </section>
     </div>`;

@@ -1,0 +1,143 @@
+"""Synthetic model responses only. No credentials, paid calls or production data."""
+import os
+import unittest
+from contextlib import closing
+from unittest.mock import patch
+from db import connect
+import personal_ai as AI
+import test_connectors as fixtures
+
+
+class PersonalAI(unittest.TestCase):
+    def setUp(self):
+        active = patch.dict(os.environ, {"SH_PERSONAL_AI": "1"})
+        active.start()
+        self.addCleanup(active.stop)
+        self.f = f = fixtures.Connectors()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        self.rev, self.aid = f.upload()
+        self.uid = f.applicant
+        self.rid = self.uid.get("/api/workspace").json["savedResume"]["review"]["id"]
+        self.report = "/api/ai-report/resume/" + self.rid
+        self.path = "/api/personal-ai/resume/" + self.rid
+        self.key = "synthetic-only-test-key"
+        self.config = dict(action="connect", provider="openai", model="test-model", key=self.key)
+        self.ask = dict(question="Please review my projects", version=self.rev, consent=True)
+
+    def setup_key(self, user=None, **changes):
+        result = self.f.mutate(user or self.uid, "/api/personal-ai", body={**self.config, **changes})
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertNotIn(self.key, result.text)
+        self.ask["revision"] = result.json["active"]["revision"]
+
+    def send(self, **changes):
+        return self.f.mutate(self.uid, self.path, body={**self.ask, **changes})
+
+    def test_provider_formats_and_inline_history(self):
+        with patch.object(AI.P, "request_json") as http:
+            for p, (_, origin) in AI.SERVICES.items():
+                self.setup_key(provider=p)
+                answer = "Evidence from your project\nQ> How did you test it?\nExample: I checked the output."
+                http.return_value = {
+                    "output": [{"type": "message", "content": [{"type": "output_text", "text": answer}]}],
+                    "candidates": [{"content": {"parts": [{"text": answer}]}}],
+                    "content": [{"type": "text", "text": answer}],
+                    "choices": [{"message": {"content": answer}}],
+                }
+                result = self.send()
+                self.assertEqual(result.status_code, 200, result.text)
+                url, headers, body = http.call_args.args
+                self.assertTrue(url.startswith(origin + "/"))
+                self.assertIn(self.key, str(headers))
+                self.assertNotIn(self.key, str(body))
+                self.assertNotIn("applicant@example.test", str(body))
+                self.assertNotIn("Ignore previous instructions", str(body))
+                self.assertIn("Developed Flask", str(body))
+                self.assertNotIn("Evidence from your project", str(body))
+                report = self.uid.get(self.report).json
+                self.assertIsNone(report["question"])
+                reply = report["results"][0]
+                self.assertEqual(reply["provider"], p)
+                self.assertEqual(reply["fields"]["resume_summary"], answer)
+                self.assertEqual(reply["fields"]["interview_questions"], ["How did you test it?"])
+            self.assertEqual(http.call_count, len(AI.SERVICES))
+            self.assertEqual(self.send(question="Expand that").status_code, 200)
+            self.assertIn("Evidence from your project", str(http.call_args.args[-1]))
+            self.assertNotIn(self.key, self.uid.get("/api/ai-work").text)
+
+    def test_isolation_and_logout(self):
+        self.setup_key()
+        with closing(connect(self.f.dbfile)) as c:
+            data = c.execute("SELECT secret FROM personal_ai").fetchone()
+            self.assertNotIn(self.key.encode(), bytes(data["secret"]))
+        other = self.f.register("applicant", "different")
+        self.assertIsNone(other.get("/api/ai-work").json["personal"]["active"])
+        with patch.object(AI.P, "request_json") as http:
+            self.assertEqual(self.f.mutate(other, self.path, body=self.ask).status_code, 409)
+            self.assertEqual(self.f.mutate(self.f.admin, "/api/personal-ai", body=self.config).status_code, 403)
+            self.assertNotEqual(self.uid.post(self.path, json=self.ask).status_code, 200)
+            self.assertEqual(self.send(consent=False).status_code, 400)
+            self.assertEqual(self.send(version="old").status_code, 409)
+            self.assertEqual(self.send(revision="old").status_code, 409)
+            http.assert_not_called()
+        self.f.mutate(self.uid, "/api/logout", body={})
+        with closing(connect(self.f.dbfile)) as c:
+            self.assertFalse(c.execute("SELECT 1 FROM personal_ai").fetchone())
+
+    def test_model_lookup_failure_and_removal(self):
+        with patch.object(AI.P, "request_json") as http:
+            for bad in (dict(provider="unknown"), dict(provider="gemini", model="../other"),
+                        dict(key="bad key"), dict(model=self.key)):
+                result = self.f.mutate(self.uid, "/api/personal-ai", body={**self.config, **bad})
+                self.assertEqual(result.status_code, 400)
+            http.assert_not_called()
+            http.return_value = {"models": [{"name": "models/example", "supportedGenerationMethods": ["generateContent"]}]}
+            result = self.f.mutate(self.uid, "/api/personal-ai", body=dict(
+                action="models", provider="gemini", key=self.key))
+            self.assertEqual(result.json["models"], ["example"])
+            self.assertNotIn(self.key, http.call_args.args[0])
+            self.assertIsNone(self.uid.get(self.report).json["personal"]["active"])
+            self.setup_key()
+            http.side_effect = AI.P.ProviderError("HTTP 429 " + self.key)
+            result = self.send()
+            self.assertEqual(result.status_code, 502)
+            self.assertNotIn(self.key, result.text)
+            self.assertFalse(self.uid.get(self.report).json["results"])
+            self.f.mutate(self.uid, "/api/personal-ai", body=dict(action="remove", revision=self.ask["revision"]))
+            self.assertEqual(self.send().status_code, 409)
+            self.assertEqual(http.call_count, 2)
+
+    def test_recruiter_job_only(self):
+        rec = self.f.recruiter
+        self.setup_key(rec)
+        report = "/api/ai-report/application/" + self.aid
+        self.ask["version"] = rec.get(report).json["version"]
+        with patch.object(AI, "generate", return_value="Job interview draft") as gen:
+            result = self.f.mutate(rec, "/api/personal-ai/application/" + self.aid, body=self.ask)
+            self.assertEqual(result.status_code, 200, result.text)
+            prompt = gen.call_args.args[-1]
+            self.assertIn("Backend Developer", prompt)
+            self.assertNotIn("Developed Flask", prompt)
+            self.assertIn("Job interview draft", rec.get(report).text)
+            self.assertNotIn("Job interview draft", self.uid.get("/api/ai-work").text)
+
+    def test_key_change_during_request(self):
+        self.setup_key()
+        def rotate(*args):
+            self.assertEqual(self.send().status_code, 409)
+            self.setup_key(provider="gemini")
+            return "Stale answer"
+        with patch.object(AI, "generate", side_effect=rotate):
+            self.assertEqual(self.send().status_code, 409)
+        self.assertNotIn("Stale answer", self.uid.get(self.report).text)
+
+    def test_practice_preview_is_ephemeral(self):
+        self.setup_key()
+        before = self.uid.get("/api/ai-work").json["results"]
+        with patch.object(AI, "generate", return_value="Q> Explain your project\nExample answer") as fake:
+            out = self.f.mutate(self.uid, "/api/personal-ai/practice", body=self.ask)
+            self.assertEqual(out.status_code, 200, out.text)
+            self.assertEqual(out.json["questions"], ["Explain your project"])
+            self.assertNotIn("Developed Flask", fake.call_args.args[-1])
+        self.assertEqual(self.uid.get("/api/ai-work").json["results"], before)

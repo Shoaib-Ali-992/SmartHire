@@ -1,6 +1,15 @@
 # SmartHire with ChatGPT Business
 
-The SmartHire web app and the official Python MCP SDK share an HTTPS origin. The SDK serves stateless Streamable HTTP at **/mcp**. ChatGPT runs the model when a person asks it to use SmartHire. The private data stays in SmartHire until an authorized user invokes a tool or a separate automatic provider is explicitly enabled. Access through ChatGPT is subject to the workspace's controls and usage limits. No OpenAI model API key is required for the connector.
+The SmartHire web app and the official Python MCP SDK share an HTTPS origin. The SDK serves stateless Streamable HTTP at **/mcp**. ChatGPT runs the model when a person asks it to use SmartHire. The private data stays in SmartHire until an authorized user invokes a tool or a user authorizes a separate API request. Access through ChatGPT is subject to the workspace's controls and usage limits. No OpenAI model API key is required for the connector.
+
+## Personal API access
+
+This path is independent of MCP and automatic processing. Railway enables it by default. On other hosts set `SH_PERSONAL_AI=1`, configure an HTTPS public origin, secure cookies, a trusted proxy if needed and a persistent file encryption key. Only authenticated applicants and recruiters can use their own credentials. Never log request bodies or authorization headers.
+
+- OpenAI and xAI use Responses, Gemini uses generateContent and Claude uses Messages. Groq, DeepSeek, Mistral, OpenRouter and Together use Chat Completions. Select a compatible text model. Model availability and charges depend on the account. OpenRouter may route to another provider. No automatic retries or paid fallback. Only fixed service URLs in `personal_ai.py` are accepted.
+- One API key is encrypted on the server and bound to the login session, model and provider. Replacing it supersedes the previous key. Signing out or removing the key deletes its live row. Expired logins cannot use it and expired rows are cleaned at sign-in. Encrypted backups can persist. Removing a key does not revoke it at its provider, erase saved feedback or recall a request already sent.
+- A confirmed private review sends a filtered text excerpt (up to 24,000 characters), job target, ATS checks, question and the last direct exchange if it used the same provider. Filtering cannot guarantee anonymity. The original file is not sent. Recruiter requests send job criteria and the entered question only. Keep personal details out of questions. Standalone practice sends the edited request and language preference without saving the answer.
+- The personal route allows 30 answer attempts per user per hour, independent of operator routing. Provider limits and prices still apply. Use a dedicated restricted key and enforce spending limits with the provider where available. Never use a website password or login cookie. No model is contacted automatically on upload or by the worker for this feature.
 
 ## Railway Free pilot
 
@@ -9,7 +18,7 @@ Use an eligible Free workspace or a no-charge trial only. The [Railway Free plan
 1. Create a service with an attached GitHub repository or upload a reviewed release through the Railway CLI as described below. Use the production environment of a dedicated test project. Keep automatic deploys off if you want to review source revisions before they go live.
 2. Attach a persistent volume at `/data` and generate one Railway HTTPS domain for the web service. Set `PORT=3000` and choose that target port. The service reads `RAILWAY_PUBLIC_DOMAIN` and `RAILWAY_VOLUME_MOUNT_PATH` automatically.
 3. Set independent, randomly generated values for `SH_SECRET_KEY`, `SH_FILE_KEY`, `SH_SETUP_CODE` and `SH_RECRUITER_INVITE`. Generate each using 32 random bytes encoded as URL-safe Base64 without padding (43 characters). Set private values in Railway only. Keep the signing and file keys stable and backed up separately from the database. The operator code becomes unusable after setup on this database. Leave all four variables present on restarts.
-4. For a root-owned Railway volume set `RAILWAY_RUN_UID=0` with the supplied startup command. The launcher grants access to its own data subdirectory, drops privileges to UID 10001 and only then starts the web service and worker. It refuses a missing volume, unsupported origin or invalid keys. It runs the existing application and local model with external model APIs disabled.
+4. For a root-owned Railway volume set `RAILWAY_RUN_UID=0` with the supplied startup command. The launcher grants access to its own data subdirectory, drops privileges to UID 10001 and only then starts the web service and worker. It refuses a missing volume, unsupported origin or invalid keys. It disables MiniLM and operator-funded model requests. Personal keys are available for explicit requests. Set `SH_PERSONAL_AI=0` to disable this feature.
 5. After the service is healthy, open `/setup` over HTTPS. Enter the private operator code and set a unique administrator password. Leave the ChatGPT checkbox selected. Enable two-factor authentication and test the public origin with `check_connector.py`. Link an applicant or recruiter using [Link to ChatGPT](#link-to-chatgpt). The connector requires a successful authenticated call for live status.
 6. File expiry is seven days, processed by the worker when running. A sleeping service pauses work. Monitor disk usage as the database contains uploads and activity history. Set up separate backups, monitoring, retention, security review and adequate capacity before any commercial use.
 
@@ -76,7 +85,7 @@ Free services can sleep after 15 idle minutes. Open the web service to wake it b
 
 Recruiters open the candidate record for a targeted prompt and saved interview guidance. Only the owner can read this draft. Blind screening hides the free-text panel. Role-specific OAuth, access checks and current document versions apply to all returned drafts. No model can change a hiring decision.
 
-The ChatGPT client still initiates each MCP interaction. A Business subscription cannot supply automatic API calls to website visitors. The private quick guide uses rules on Railway. A shared question waits for the connector without generating a second local answer. The hosted pilot keeps paid routes disabled.
+The ChatGPT client still initiates each MCP interaction. A Business subscription cannot supply automatic API calls to website visitors. The private quick guide uses rules on Railway. A shared question waits for the connector without generating a second local answer. The hosted pilot keeps operator-funded routes disabled.
 
 ### Recruiter prompt
 

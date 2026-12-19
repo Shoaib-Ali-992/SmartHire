@@ -3,12 +3,14 @@ function reviewQuestionField() {
   if (demo) return '';
   const chat = sessionInfo.chatReview && sessionInfo.chatFirst;
   return `<div class="rc-upload">
+    ${sessionInfo.personalAI ? `<small>For direct answers, leave this blank. After review, choose <b>Use my API key</b> in your resume coach.</small>
+    <details><summary>Prepare a separate request now</summary>` : ''}
     <label class="field">${chat ? 'Question for ChatGPT (optional)' : 'Question for the quick guide (optional)'}
       <textarea name="question" dir="auto" rows="2" maxlength="740" placeholder="What should I improve before applying?"></textarea>
     </label>
     ${chat ? coachChoices() + languageField() + `<small>Leave blank for a private checklist only. Adding a question makes it, the target and your redacted resume available to your linked ChatGPT session. You send the prompt after review.</small>` :
     '<small>Leave out contact details. You can also prepare a ChatGPT review after upload.</small>'}
-  </div>`;
+  ${sessionInfo.personalAI ? '</details>' : ''}</div>`;
 }
 function coachForm(data, answer) {
   const canLink = !['disabled','read-only'].includes(data.access);
@@ -83,7 +85,7 @@ function handoffControls(data, applicant, id) {
   </div>`;
 }
 
-function reviewAnswer(item, first, applicant) {
+function reviewAnswer(item, first, applicant, config) {
   const fields = item.fields;
   const names = {
     resume_summary: 'Summary', experience_summary: 'Experience', relevant_skills: 'Skills in evidence',
@@ -100,7 +102,7 @@ function reviewAnswer(item, first, applicant) {
   }).join('');
   return `<details class="rc-answer" data-reply="${e(item.id)}" ${first ? 'open' : ''}>
     <summary><strong dir="auto">${e(fields.question || item.category)}</strong>
-      <small>ChatGPT · ${dateLabel(item.generated, true)} · ${e(item.review_status)}</small></summary>
+      <small>${item.mode === 'personal' ? e(config?.options[item.provider] || item.provider) + ' · ' + e(fields.model) : 'ChatGPT'} · ${dateLabel(item.generated, true)} · ${e(item.review_status)}</small></summary>
     ${content}
     <div class="sh-actions coach-actions">
       ${applicant && fields.interview_questions?.length ? tool('Practice these questions','coach-practice','mic','btn primary') : ''}
@@ -140,14 +142,19 @@ function reviewChatBody(data, node) {
     controls = `<details class="rc-instructions"><summary>Prepare interview questions and review evidence</summary>
       ${handoffControls(data, false, id)}</details>`;
   }
+  if (data.personal?.active && !question) {
+    status = answer ? 'Saved' : 'Personal API';
+    controls = directForm(data, applicant) + `<details class="rc-instructions"><summary>Other review options</summary>${controls}</details>`;
+  }
   return `<div class="rc-heading">
       ${square('chat-square-text','purple')}
-      <div><h2>${applicant ? 'ChatGPT resume coach' : 'ChatGPT interview guide'}</h2>
+      <div><h2>${applicant ? 'Resume coach' : 'Interview guide'}</h2>
         <p>${applicant ? 'Get feedback on your resume, ATS checks and interview answers' : 'Review the draft before using it in an interview'}</p></div>
       <span class="ai-pill ${status === 'Saved' ? 'verified' : ''}" role="status">${status}</span>
     </div>
+    ${personalSettings(data.personal)}
     ${question ? controls : ''}
-    ${results.map((r,i) => reviewAnswer(r, i === 0 && !question, applicant)).join('')}
+    ${results.map((r,i) => reviewAnswer(r, i === 0 && !question, applicant, data.personal)).join('')}
     ${question ? '' : controls}
     <div class="rc-footer"><span>${icon('arrow-repeat')} ${access === 'disabled' ? 'Private review' : 'Saved ChatGPT replies appear here automatically'}</span>
       <div class="sh-actions">${tool('Check now','rc-refresh','','text-button')}<a class="text-button" href="#ai-work" data-rc-work>AI workspace ${icon('arrow-up-right')}</a></div>
@@ -168,10 +175,10 @@ async function syncReviewChat(force = false) {
     error.replaceChildren();
     node.nextSync = Date.now() + (data.question && !data.question.share && !data.question.local_answer ? 2400 :
       data.question?.share || data.task?.status === 'Claimed' ? 4900 : 28000);
-    const key = JSON.stringify([data.access, data.preferred, data.hidden, data.version, data.question?.id, data.question?.share, !!data.question?.local_answer, data.task?.status,
+    const key = JSON.stringify([data.personal, data.access, data.preferred, data.hidden, data.version, data.question?.id, data.question?.share, !!data.question?.local_answer, data.task?.status,
       data.results?.map(r => [r.id,r.review_status])]);
     if (key === node.reportKey) return;
-    node.hidden = data.hidden || (node.dataset.kind === 'application' && data.access === 'disabled' && !data.results.length);
+    node.hidden = data.hidden || (node.dataset.kind === 'application' && !data.personal && data.access === 'disabled' && !data.results.length);
     const draft = body.querySelector('.rc-ask');
     const old = node.currentReply;
     node.currentReply = data.results?.[0]?.id;
@@ -187,7 +194,7 @@ async function syncReviewChat(force = false) {
       }
       next.elements.provider.dispatchEvent(new Event('change',{bubbles:true}));
     }
-    if (node.reportKey && node.currentReply && old !== node.currentReply) notify('New ChatGPT feedback saved.');
+    if (node.reportKey && node.currentReply && old !== node.currentReply) notify('New feedback saved.');
     node.reportKey = key;
   } catch (err) {
     if (!node.isConnected || request !== node.busy || leaving) return;

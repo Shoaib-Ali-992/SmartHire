@@ -250,7 +250,7 @@ Object.assign(toolHandlers, {
       'Privacy & terms',
       'How SmartHire handles your information.',
       `<h3>Applicants</h3><p>Your profile and private review stay in your account. Applying shares a copy with the job owner. Authorized team reviewers can see skill matches and gaps. Withdraw an application to remove its live record.</p>
-    <h3>Processing</h3><p>SmartHire extracts document text and analyzes job-related evidence. ${sessionInfo.aiEnabled ? 'Selected excerpts may be sent to an external AI provider.' : 'External résumé analysis is disabled on this server.'} Voice dictation may use your browser’s speech service. Avoid sensitive information.</p>
+    <h3>Processing</h3><p>SmartHire extracts document text and analyzes job-related evidence. ${sessionInfo.aiEnabled ? 'Selected excerpts may be sent to an external AI provider.' : 'Automatic external analysis is off.'} Optional personal AI uses your own key and sends the data described at confirmation to your provider. Sign out to remove the session key. Voice dictation may use your browser’s speech service. Avoid sensitive information.</p>
     <h3>Hiring decisions</h3><p>Only submit lawful, accurate material you have permission to share. Verify generated content. Recruiters must use job-related evidence, offer accommodations and make decisions themselves. Never charge applicants to apply.</p>
     <h3>Account controls</h3><p>Sessions use cookies. Interface preferences and practice progress may be kept on your device. Account deletion removes live records. Previously downloaded files, sent email and backups may remain. Use Settings to contact the administrator.</p>`,
     ),
@@ -445,7 +445,7 @@ formHandlers.ats = async (_, id, form, data) => {
   if (!form.isConnected) return;
   const target = $sh('#ats-output');
   target.assessment = result;
-  target.innerHTML = atsFindings(result) + tool('Review with ChatGPT','coach-ats','chat-square-text','btn primary') +
+  target.innerHTML = atsFindings(result) + personalAction('ats') + tool('Review with ChatGPT','coach-ats','chat-square-text','btn primary') +
     `<details><summary>Preview extracted text</summary><pre>${e(result.preview)}</pre></details><small>Different tracking systems may read the same document differently.</small>`;
 };
 let matches = [];
@@ -527,7 +527,7 @@ function mockPage() {
       card(
         'How it works',
         `<p>Answer three core questions and a follow-up based on your first answer. Review the feedback after each response and download your report at the end.</p>
-        <p>Get a quick structure check in English or open your answer in ChatGPT for detailed feedback. You choose what to share.</p>
+        <p>Get a quick structure check in English or request detailed AI feedback. You choose what to share.</p>
         <a href="#resume" class="text-button">Practice from a resume review ${icon('arrow-right')}</a>`,
       ),
     )}${practiceSession ? '' : customInterviewPanel()}</div>`
@@ -576,7 +576,7 @@ function paintPractice() {
         `<h3>${e(last.question)}</h3><p>${e(last.answer)}</p>` +
           tool(q ? 'Next question' : 'View report', 'next', 'arrow-right', 'btn primary'),
       ),
-      card('Quick structure check', feedbackBlock(last) + tool('Review answer with ChatGPT','coach-answer','chat-square-text','btn primary')),
+      card('Quick structure check', feedbackBlock(last) + personalAction('feedback') + tool('Review answer with ChatGPT','coach-answer','chat-square-text','btn primary')),
     );
   } else if (q) {
     target.innerHTML = split(

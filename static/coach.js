@@ -74,7 +74,7 @@ toolHandlers['coach-practice'] = (_, btn) => {
 toolHandlers['coach-download'] = (_, btn) => {
   const copy = btn.closest('.rc-answer').cloneNode(true);
   copy.querySelectorAll('button').forEach(x => x.remove());
-  saveText([...copy.querySelectorAll('summary, h3, p, li')].map(x => x.textContent).join('\n\n'), 'smarthire-chatgpt-review');
+  saveText([...copy.querySelectorAll('summary, h3, p, li')].map(x => x.textContent).join('\n\n'), 'smarthire-review');
 };
 toolHandlers['coach-answer'] = () => {
   const round = practiceSession?.rounds.at(-1);
@@ -94,8 +94,9 @@ toolHandlers['coach-ats'] = (_, btn) => {
 };
 function customInterviewPanel() {
   return `<section class="panel sh-card coach-mock">
-    <h2>Practice with ChatGPT questions</h2>
-    <p>Select the role above, prepare a prompt and paste the questions from ChatGPT below. For saved questions, open <a class="text-button" href="#resume">My resume</a>.</p>
+    <h2>Practice with AI questions</h2>
+    <p>Choose your role above. Generate questions with your API key or paste questions below. For saved questions, open <a class="text-button" href="#resume">My resume</a>.</p>
+    ${personalAction('mock')}
     ${tool('Prepare interview in ChatGPT','coach-mock','chat-square-text','btn primary')}
     ${shForm('coach-custom', field('Interview questions · one per line','questions','','area',
       'dir="auto" rows="4" maxlength="12000" required placeholder="How did you decide which problem to solve first?"'), 'Start practice')}

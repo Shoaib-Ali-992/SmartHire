@@ -5,6 +5,7 @@ import json
 from datetime import datetime, timedelta, timezone
 import time
 import ai_records as R
+import personal_ai as personal
 import ai_providers as P
 import ai_oauth as O
 from db import write
@@ -52,10 +53,9 @@ def report_rows(c, uid, ref, review_id=None, job_id=None):
         filters = "r.application_id=?"
         args = (ref["application_id"],)
     rows = c.execute(
-        """SELECT r.id,r.category,r.generated,r.review_status,r.payload FROM ai_results r
+        """SELECT r.id,r.provider,r.mode,r.category,r.generated,r.review_status,r.payload FROM ai_results r
         LEFT JOIN ai_questions q ON q.response_id=r.id
-        WHERE r.owner=? AND r.resume_id=? AND r.resume_version=? AND r.provider='chatgpt'
-        AND r.mode='connector' AND """ + filters + " ORDER BY r.generated DESC,r.id LIMIT 6",
+        WHERE r.owner=? AND r.resume_id=? AND r.resume_version=? AND ((r.provider='chatgpt' AND r.mode='connector') OR r.mode='personal') AND """ + filters + " ORDER BY r.generated DESC,r.id LIMIT 6",
         (uid, ref["resume_id"], str(ref["resume_version"]), *args),
     ).fetchall()
     results = []
@@ -71,6 +71,7 @@ def setup(app, db, account, require, limit):
     from server import ApiError, json_body, required_string
 
     O.setup(app, db, account, limit)
+    personal.setup(app, db, require, limit)
 
     def check_role(user):
         if user["role"] not in ("applicant", "recruiter"):
@@ -281,7 +282,7 @@ def setup(app, db, account, require, limit):
                 raise ApiError("Open your own workspace.", 403)
         except R.Refused as exc:
             raise ApiError("This review is no longer available. Refresh the page.", 404) from exc
-        return jsonify(access=chat_access(c, app, uid), question=question, task=task,
+        return jsonify(personal=personal.settings(c, app, user), access=chat_access(c, app, uid), question=question, task=task,
                        preferred=P.preference(c, "private" if kind == "resume" else "interview"),
                        results=results, version=ref["resume_version"])
 
@@ -370,7 +371,8 @@ def setup(app, db, account, require, limit):
             moreTasks=len(tasks) > 10,
             blind=blind,
             queue=R.setting(c, "queue") == "1",
-            providers=P.LABELS,
+            providers={**P.LABELS, **personal.LABELS},
+            personal=personal.settings(c, app, user),
             connectors=[p for p in P.CONNECTORS if R.enabled(c, p) and P.configured(p, app)],
             routes={
                 label: P.preference(c, k)

@@ -285,7 +285,7 @@ function aiWorkPage(d) {
         'Each version enters the queue once. Start a review in your connected app. Refresh here to see updates.',
       )
     : '';
-  return split(results + queue, settings + links + aiInstructions(d.connectors));
+  return split(results + queue, personalSettings(d.personal) + settings + links + aiInstructions(d.connectors));
 }
 
 async function loadAiPanel() {

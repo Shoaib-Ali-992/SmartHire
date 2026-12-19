@@ -1,6 +1,11 @@
 """Additive connector schema for SQLite and PostgreSQL."""
 
 SQL = """
+CREATE TABLE IF NOT EXISTS personal_ai (
+ sid TEXT PRIMARY KEY REFERENCES login_sessions(digest) ON DELETE CASCADE,
+ provider TEXT NOT NULL, model TEXT NOT NULL, revision TEXT NOT NULL,
+ secret BLOB NOT NULL, busy_until INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS ai_settings (
  name TEXT PRIMARY KEY, value TEXT NOT NULL
 );

@@ -366,3 +366,23 @@
 .coach-mock { margin-top: 18px; }
 .coach-mock .btn { justify-self: start; }
 .rc-ask textarea, .rc-upload textarea { field-sizing: content; max-height: 270px; }
+
+.pa-settings {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--app);
+  padding: 14px 16px;
+  overflow-wrap: anywhere;
+}
+.pa-settings summary { color: var(--accent-dark); font-size: 14px; font-weight: 650; cursor: pointer; }
+.pa-active, .pa-model { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.pa-active { margin-bottom: 10px; font-size: 14px; }
+.pa-model { align-items: end; }
+.pa-model label { flex: 1 1 180px; min-width: 0; }
+.pa-form { display: grid; grid-template-columns: minmax(0,1fr); gap: 13px; margin-top: 16px; }
+.pa-settings :is(input,select), .pa-form textarea { min-width: 0; width: 100%; }
+.pa-settings :is(p,small), .pa-consent { font-size: 13px; line-height: 1.55; color: var(--muted); }
+.pa-consent { display: flex; gap: 9px; align-items: flex-start; cursor: pointer; }
+.pa-consent input { width: 17px; height: 17px; flex: none; margin-top: 2px; accent-color: var(--accent); }
+.pa-settings [hidden], .rc-ask [hidden] { display:none; }
+.pa-settings .form-error { color: #a62c45; }
