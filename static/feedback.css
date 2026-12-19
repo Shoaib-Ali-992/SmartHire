@@ -1,0 +1,52 @@
+/* Keep reviews readable in the full report, narrow workspace and dialogs. */
+.fb-text {
+  color: var(--ink);
+  font-size: 14.5px;
+  line-height: 1.72;
+  text-align: start;
+  max-width: 79ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.fb-text h4, .fb-text h5 {
+  color: var(--ink);
+  line-height: 1.4;
+  letter-spacing: normal;
+  text-transform: none;
+  text-align: start;
+}
+.fb-text h4 { font-size: 17px; font-weight: 740; margin: 1.55em 0 .65em; }
+.fb-text h5 { font-size: 14px; color: var(--accent-dark); margin: 1em 0 .25em; }
+.fb-text h5 + p { border-inline-start: 3px solid var(--border); padding-inline-start: 14px; }
+.fb-text strong { font-weight: 700; }
+.fb-text code { background: var(--purple-bg); border-radius: 4px; padding: .08em .25em; font-size: .92em; }
+.fb-text hr { border: 0; border-top: 1px solid var(--border); margin: 1.45em 0; }
+.fb-text hr + h4, .fb-text > :first-child { margin-top: 0; }
+.fb-text > :last-child { margin-bottom: 0; }
+.fb-text.fb-text :is(p,li), .rc-panel .rc-section .fb-text :is(p,li), .pa-test [data-pa-result] .fb-text p {
+  white-space: normal;
+  line-height: inherit;
+  font-size: inherit;
+  color: inherit;
+  text-align: start;
+}
+.fb-text.fb-text p { margin: 0 0 .7em; }
+.fb-text.fb-text :is(ol,ul) { margin: .5em 0 .9em; padding-inline-start: 1.65em; }
+.fb-text.fb-text li { padding-inline-start: .35em; }
+.fb-text.fb-text li + li { margin-top: .7em; }
+.fb-text li::marker { font-weight: 700; color: var(--accent-dark); }
+.fb-turn { padding: 12px 16px; border-inline-start: 3px solid var(--border); background: var(--paper); }
+.fb-turn + .fb-turn { padding-top: 4px; }
+.fb-turn.fb-question { border-color: var(--accent); background: var(--purple-bg); margin-top: 16px; border-radius: 8px 8px 0 0; }
+.fb-turn.fb-question + .fb-turn { padding-top: 12px; }
+.fb-tag { color: var(--accent-dark); font-size: 12px; display: block; margin-bottom: 3px; }
+.fb-text .fb-turn p { margin: 0; }
+.fb-question p { font-weight: 650; }
+.fb-text :is(p,li,h4,h5):dir(rtl) { line-height: 2; }
+@media(max-width:560px) {
+  .fb-text { font-size: 14px; }
+  .fb-text h4 { font-size: 16px; }
+  .fb-turn { padding-inline: 11px; }
+  .rc-panel .rc-answer { padding-inline: 11px; }
+}

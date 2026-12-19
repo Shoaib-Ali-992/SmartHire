@@ -1611,7 +1611,7 @@ function localize(root) {
   while ((node = walk.nextNode())) {
     if (
       node.parentElement.closest(
-        'pre,textarea,script,style,code,.sh-paper,.job-description,.person,.tag,.sh-record pre,[data-rc-prompt],.rc-panel [dir=auto]',
+        'pre,textarea,script,style,code,.fb-text,.sh-paper,.job-description,.person,.tag,.sh-record pre,[data-rc-prompt],.rc-panel [dir=auto]',
       )
     )
       continue;

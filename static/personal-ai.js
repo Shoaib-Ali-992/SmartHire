@@ -21,7 +21,7 @@ toolHandlers['pa-test'] = async (revision, btn) => {
   result.textContent = 'Waiting for a response from your provider…';
   try {
     const response = await post('/personal-ai/test', {revision, consent:true});
-    result.innerHTML = `<strong>API test passed · ${e(response.model)}</strong><p dir="auto">${e(response.answer)}</p>`;
+    result.innerHTML = `<strong>API test passed · ${e(response.model)}</strong>${feedbackView.render(response.answer)}`;
   } catch (error) {
     result.innerHTML = `<strong>API test failed</strong><p class="form-error">${e(error.message)}</p>`;
   }
@@ -177,11 +177,12 @@ formHandlers['pa-preview'] = async (data,revision,form) => {
   const question = [data.question,answerLanguage(data.replyLanguage)].filter(Boolean).join('\n');
   const result = await post('/personal-ai/practice',{revision,question,consent:form.elements.consent.checked});
   if (!form.isConnected || !dialog.open) return;
-  const practice = form.practiceTitle && result.questions.length;
+  const questions = feedbackView.questions(result.answer, result.questions);
+  const practice = form.practiceTitle && questions.length;
   box('AI feedback','Check the details before using this answer.',
-    '<div class="ai-text" dir="auto">' + e(result.answer) + '</div>' +
+    '<div class="ai-text" dir="auto">' + feedbackView.render(result.answer) + '</div>' +
     (practice ? tool('Practice these questions','pa-start','mic','btn primary') : ''));
-  if (practice) dialog.querySelector('[data-tool=pa-start]').practice = {title:form.practiceTitle,questions:result.questions};
+  if (practice) dialog.querySelector('[data-tool=pa-start]').practice = {title:form.practiceTitle,questions};
 };
 toolHandlers['pa-start'] = (_,btn) => {
   dialog.close();

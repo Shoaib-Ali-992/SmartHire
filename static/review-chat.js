@@ -86,7 +86,8 @@ function handoffControls(data, applicant, id) {
 }
 
 function reviewAnswer(item, first, applicant, config) {
-  const fields = item.fields;
+  const fields = feedbackView.fields(item.fields);
+  const practice = feedbackView.questions(fields.resume_summary, fields.interview_questions);
   const names = {
     resume_summary: 'Summary', experience_summary: 'Experience', relevant_skills: 'Skills in evidence',
     skills_to_verify: 'Skills to verify', improvement_suggestions: 'Suggested changes',
@@ -97,15 +98,15 @@ function reviewAnswer(item, first, applicant, config) {
     const value = fields[key];
     if (!value || (Array.isArray(value) && !value.length)) return '';
     return `<div class="rc-section" ${key === 'interview_questions' ? 'data-interview' : ''}>${key === 'resume_summary' ? '' : `<h3>${label}</h3>`}
-      ${Array.isArray(value) ? `<ol>${value.map(v => `<li dir="auto">${e(v)}</li>`).join('')}</ol>` :
-        `<p dir="auto">${e(value)}</p>`}</div>`;
+      ${Array.isArray(value) ? `<ol>${value.map(v => `<li dir="auto">${feedbackView.inline(v)}</li>`).join('')}</ol>` :
+        feedbackView.render(value)}</div>`;
   }).join('');
   return `<details class="rc-answer" data-reply="${e(item.id)}" ${first ? 'open' : ''}>
-    <summary><strong dir="auto">${e(fields.question || item.category)}</strong>
+    <summary><strong dir="auto">${feedbackView.inline(fields.question || item.category)}</strong>
       <small>${item.mode === 'personal' ? e(config?.options[item.provider] || item.provider) + ' · ' + e(fields.model) : 'ChatGPT'} · ${dateLabel(item.generated, true)} · ${e(item.review_status)}</small></summary>
     ${content}
     <div class="sh-actions coach-actions">
-      ${applicant && fields.interview_questions?.length ? tool('Practice these questions','coach-practice','mic','btn primary') : ''}
+      ${applicant && practice.length ? tool('Practice these questions','coach-practice','mic','btn primary',JSON.stringify(practice)) : ''}
       ${tool('Download feedback','coach-download','download')}
     </div>
   </details>`;
@@ -131,7 +132,7 @@ function reviewChatBody(data, node) {
     controls = `<div class="rc-question"><strong dir="auto">${e(question.question)}</strong>
       ${tool(share || !local ? 'Cancel question' : 'New question', 'rc-cancel', '', 'text-button', question.id)}</div>
       ${share ? `<div class="rc-share"><h3>Send your request in ChatGPT</h3>${handoffControls(data, true, id)}</div>` :
-        local ? `<div class="rc-section rc-local"><h3>${e(local.source)}</h3><p dir="auto">${e(local.text)}</p></div>` :
+        local ? `<div class="rc-section rc-local"><h3>${e(local.source)}</h3>${feedbackView.render(local.text)}</div>` :
         `<p role="status">${question.share ? 'The connector is disabled. Cancel this request to start a new review.' : 'Preparing your private guide…'}</p>`}
       ${!share && access !== 'disabled' ? `<div class="rc-submit"><small>Share this question, target and redacted resume with your linked ChatGPT app.</small>
         ${tool('Prepare ChatGPT review', 'rc-share', 'chat-square-text', 'btn secondary', question.id)}</div>` : ''}`;

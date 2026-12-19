@@ -67,14 +67,12 @@ function standaloneReview(form) {
   box('Review in ChatGPT', '', promptControls(prompt, 'Use your own copy of the resume',
     'Copy this prompt, open ChatGPT and attach your resume if you choose. The prompt includes target details and checks. The reply stays in ChatGPT.'));
 }
-toolHandlers['coach-practice'] = (_, btn) => {
-  const questions = Array.from(btn.closest('.rc-answer').querySelectorAll('[data-interview] li'), x => x.textContent);
+toolHandlers['coach-practice'] = (key) => {
+  const questions = JSON.parse(key);
   if (questions.length) startPractice(state.savedResume?.review?.target.title || 'Interview', questions, true);
 };
 toolHandlers['coach-download'] = (_, btn) => {
-  const copy = btn.closest('.rc-answer').cloneNode(true);
-  copy.querySelectorAll('button').forEach(x => x.remove());
-  saveText([...copy.querySelectorAll('summary, h3, p, li')].map(x => x.textContent).join('\n\n'), 'smarthire-review');
+  saveText(feedbackView.text(btn.closest('.rc-answer')), 'smarthire-review');
 };
 toolHandlers['coach-answer'] = () => {
   const round = practiceSession?.rounds.at(-1);

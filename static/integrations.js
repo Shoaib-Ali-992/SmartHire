@@ -185,13 +185,13 @@ function aiRecord(r, data) {
       ? 'Application ' + r.application_id.slice(0, 8)
       : c?.name || 'Application ' + r.application_id.slice(0, 8)
     : 'Private resume';
-  const fields = Object.entries(r.fields)
+  const fields = Object.entries(feedbackView.fields(r.fields))
     .map(
       ([field, v]) =>
         `<div><h3>${e((field[0].toUpperCase() + field.slice(1)).replaceAll('_', ' '))}</h3>${
           Array.isArray(v)
-            ? `<ol>${v.map((x) => `<li>${e(x)}</li>`).join('')}</ol>`
-            : `<p class="ai-text" data-field="${e(field)}">${e(v)}</p>`
+            ? `<ol>${v.map((x) => `<li dir="auto">${feedbackView.inline(x)}</li>`).join('')}</ol>`
+            : `<div data-field="${e(field)}">${feedbackView.render(v)}</div>`
         }</div>`,
     )
     .join('');
@@ -367,4 +367,4 @@ toolHandlers['ai-page'] = (key) => {
   return loadAiPanel();
 };
 toolHandlers['ai-draft'] = (_, btn) =>
-  toolHandlers['ai-copy'](btn.closest('details').querySelector('[data-field=draft]').textContent);
+  toolHandlers['ai-copy'](feedbackView.text(btn.closest('details').querySelector('[data-field=draft]')));
