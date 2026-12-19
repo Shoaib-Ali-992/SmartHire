@@ -144,7 +144,7 @@ function reviewPending(candidate) {
   </section>`;
 }
 
-function feedbackPanel(candidate, coaching) {
+function feedbackPanel(candidate, coaching, remaining = false) {
   const excerpts = new Map();
   for (const skill of candidate.skills) {
     const excerpt = candidate.evidence?.[skill] || '';
@@ -153,14 +153,14 @@ function feedbackPanel(candidate, coaching) {
   }
   return `<div class="review-grid">
     <div class="review-stack">
-      <section class="panel review-panel">
-        <div class="review-panel-title">${square('pencil-square', 'purple')}<h2>How to improve your resume</h2></div>
-        <div class="edits-list">${coaching.edits.map(edit => `<article class="edit">
+      ${remaining && coaching.edits.length < 2 ? '' : `<section class="panel review-panel">
+        <div class="review-panel-title">${square('pencil-square', 'purple')}<h2>${remaining ? 'More suggestions' : 'How to improve your resume'}</h2></div>
+        <div class="edits-list">${coaching.edits.slice(remaining ? 1 : 0).map(edit => `<article class="edit">
           <h3>${escapeHtml(edit.title)}</h3>
           <p>${escapeHtml(edit.action)}</p>
           ${edit.example ? `<div class="edit-example"><span>Example phrasing</span><p>${escapeHtml(edit.example)}</p></div>` : ''}
         </article>`).join('')}</div>
-      </section>
+      </section>`}
       ${coaching.rating ? `<details class="panel review-panel rubric" id="rating-breakdown">
         <summary>How your resume is rated</summary>
         <div class="rubric-list">${coaching.rating.criteria.map(criterion => `<div class="rubric-item">
@@ -421,36 +421,45 @@ function myResumePage() {
   const rating = coaching.rating.score;
   const general = candidate.score == null;
   const title = review.target.title;
-  return heading + file + `<div class="review-page">
-    <section class="review-summary">
-      <div class="match-ring" style="--match:${rating}%" aria-label="Resume rating ${rating} out of 100">
-        <div><strong>${rating}<small>/100</small></strong><span>Resume rating</span></div>
+  const first = coaching.edits[0];
+  const ats = candidate.ats;
+  const sections = [['review','Review'], ...(ats ? [['ats','ATS checks']] : []),
+    ['interview','Interview'], ...(demo ? [] : [['coach','Ask coach']])];
+  const section = privatePractice ? 'interview' :
+    privateResult.section && sections.some(([id]) => id === privateResult.section) ? privateResult.section : 'review';
+  return `<div class="review-page results">
+    <header class="result-top">
+      <div><small>${icon('shield-lock')} Private review</small>
+        <h1 dir="auto">${e(title)}</h1>
+        <div class="result-meta"><bdi>${e(saved.filename)}</bdi> · ${e(candidate.source === 'Local rules' ? 'SmartHire checklist' : candidate.source)}</div>
       </div>
-      <div class="review-summary-copy">
-        <h2>${escapeHtml(title)}</h2><p>${escapeHtml(candidate.feedback)}</p>
-        ${button(privatePractice ? 'View resume feedback' : 'Start interview practice', 'practice-private',
-          privatePractice ? 'file-earmark-text' : 'chat-square-text', 'review-cta')}
+      <div class="actions">${demo ? '' : button('Change target', 'change-target', 'arrow-repeat')}
+        <details class="file-actions"><summary>File options</summary>${file}</details>
       </div>
-      <div class="rating-card">
-        <h2>${general ? 'Review type' : 'Role match'}</h2>
-        ${general ? '<b>Writing quality</b>' : `<strong>${candidate.score}%</strong><span>${candidate.skills.length} of ${review.target.skills.length} skills found</span>`}
+    </header>
+    <nav class="result-tabs" aria-label="Resume sections">${sections.map(([id,label]) =>
+      `<button type="button" data-tool="result-section" data-key="${id}" aria-pressed="${section===id}">${label}</button>`).join('')}</nav>
+    ${section === 'review' ? `<div class="result-grid">
+      <section class="panel first-edit">
+        <small>${icon('pencil-square')} First improvement</small>
+        <h2 dir="auto">${e(first?.title || 'Review your examples')}</h2>
+        <p dir="auto">${e(first?.action || candidate.feedback)}</p>
+        ${actionRow(tool('Edit my resume','from-review','pencil-square','btn primary'),
+          tool('Build a skills plan','from-gaps','stars'))}
+        ${first?.example ? `<details><summary>Example phrasing</summary><p dir="auto">${e(first.example)}</p></details>` : ''}
+      </section>
+      <section class="panel result-metrics">
+        ${general ? '' : `<div><span>Skills found</span><strong dir="ltr">${candidate.skills.length} / ${review.target.skills.length}</strong></div>`}
+        ${ats ? `<div><span>ATS checks</span><strong dir="ltr">${ats.checks.filter(([,ok])=>ok).length} / ${ats.checks.length}</strong></div>` : ''}
+        <div><span>Writing quality</span><strong dir="ltr">${rating} / 100</strong></div>
         <button type="button" class="text-button" data-action="private-breakdown">See scoring breakdown ${icon('arrow-down-right')}</button>
-      </div>
-    </section>
-    <div class="coach-tools">
-      <span>${icon('shield-lock')} Private · ${escapeHtml(candidate.source === 'Local rules' ? 'SmartHire checklist' : candidate.source)}</span>
-      ${demo ? '' : button('Change review target', 'change-target', 'arrow-repeat')}
-    </div>
-    ${reviewChatPanel('resume', review.id)}
-    ${candidate.ats && !privatePractice ? atsFindings(candidate.ats) : ''}
-    <div class="review-nav">
-      ${button('Resume review', 'feedback-private', 'file-earmark-check', privatePractice ? 'secondary' : 'primary')}
-      ${button('Interview prep', 'interview-private', 'chat-square-text', privatePractice ? 'primary' : 'secondary')}
+      </section>
     </div>
     ${versionComparison(coaching.rating,title)}
-    ${!privatePractice?actionRow(tool('Edit in resume builder','from-review','pencil-square'),tool('Build a skills plan','from-gaps','stars')):''}
-    ${privatePractice ? practicePanel(candidate, coaching, general ? 'your next interview' : title)
-       : feedbackPanel(candidate, coaching)}
+    ${feedbackPanel(candidate, coaching, true)}` : ''}
+    ${section === 'interview' ? practicePanel(candidate, coaching, general ? 'your next interview' : title) : ''}
+    ${section === 'ats' ? atsFindings(ats) + actionRow(tool('Edit my resume','from-review','pencil-square','btn primary')) : ''}
+    ${section === 'coach' ? reviewChatPanel('resume', review.id) : ''}
   </div>`;
 }
 
@@ -463,6 +472,7 @@ function currentPrivateCandidate() {
 
 function privateTab(practice, breakdown = false) {
   privatePractice = practice;
+  if (privateResult) privateResult.section = practice ? 'interview' : 'review';
   render();
   if (breakdown) expandRating();
 }

@@ -132,22 +132,20 @@ function integrationPage(data) {
     ? `<fieldset disabled>${setup}</fieldset><p>This guide shows setup options only. Sign in as an administrator to configure your own deployment.</p>`
     : shForm('ai-routing', setup, 'Save preferences');
   return (
-    personalSettings(data.personal, true) +
-    connectorSetup(data) +
+    `<div class="provider-link"><strong>Workspace settings · All users</strong>${demo?'':'<a class="text-button" href="#api-key">My personal API key</a>'}</div>` +
     card(
       'Processing preferences',
       routing + (!demo && data.items.some(x => x.id === 'chatgpt' && x.enabled && x.configured)
         ? tool('Select ChatGPT for all reviews', 'chat-routes', 'chat-square-text') : ''),
       'ChatGPT reviews start in your linked chat. SmartHire checks readable text and skills immediately. API routes require a separate account and can incur charges.',
     ) +
-    `<section><div class="ai-group"><h2>Connectors</h2><span>User initiated</span></div><div class="ai-grid">${data.items
-      .filter((p) => p.mode === 'connector')
-      .map((p) => integrationCard(p, data))
-      .join('')}</div></section>` +
-    `<section><div class="ai-group"><h2>Automatic providers</h2><span>Server managed</span></div><div class="ai-grid">${data.items
-      .filter((p) => p.mode !== 'connector')
-      .map((p) => integrationCard(p, data))
-      .join('')}</div></section>`
+    `<section><div class="ai-group"><h2>Enabled services</h2><span>Workspace</span></div>
+      <div class="ai-grid">${data.items.filter(x => x.enabled).map(x => integrationCard(x,data)).join('') ||
+        '<p>No services enabled. Basic checks are available.</p>'}</div></section>
+    <details class="panel workspace-fold"><summary>ChatGPT Business setup</summary>${connectorSetup(data)}</details>
+    <details class="panel workspace-fold"><summary>Available services (${data.items.filter(x=>!x.enabled).length})</summary>
+      <div class="ai-grid">${data.items.filter(x=>!x.enabled).map(x=>integrationCard(x,data)).join('')}</div>
+    </details>`
   );
 }
 
@@ -286,7 +284,7 @@ function aiWorkPage(d) {
         'Each version enters the queue once. Start a review in your connected app. Refresh here to see updates.',
       )
     : '';
-  return personalSettings(d.personal, true) + split(results + queue, settings + links + aiInstructions(d.connectors));
+  return providerLink(d.personal) + split(results + queue, settings + links + aiInstructions(d.connectors));
 }
 
 async function loadAiPanel() {
@@ -295,7 +293,10 @@ async function loadAiPanel() {
   try {
     if (!demo && currentPage()[0] === 'api-key') {
       const config = await api('/personal-ai');
-      if (node.isConnected) node.innerHTML = personalSettings(config, true);
+      if (node.isConnected) {
+        node.innerHTML = personalSettings(config, true);
+        showKeyStatus(config);
+      }
       return;
     }
     if (demo && role !== 'admin') {
@@ -314,7 +315,10 @@ async function loadAiPanel() {
           : '/integrations'
         : `/ai-work?offset=${aiOffset}&tasks=${taskOffset}`,
     );
-    if (node.isConnected) node.innerHTML = role === 'admin' ? integrationPage(data) : aiWorkPage(data);
+    if (node.isConnected) {
+      node.innerHTML = role === 'admin' ? integrationPage(data) : aiWorkPage(data);
+      if (data.personal) showKeyStatus(data.personal);
+    }
   } catch (err) {
     node.innerHTML = card('Could not load this page', `<p>${e(err.message)}</p>` + aiRefresh());
   }

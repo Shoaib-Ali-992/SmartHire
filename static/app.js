@@ -68,7 +68,8 @@ function leaveWorkspace() {
   sessionInfo = { user: null, csrf: '' };
   state = { jobs: [], candidates: [] };
   role = null;
-  writer=practiceSession=null;
+  writer=writerDraft=practiceSession=null;
+  unsentQuestions.clear();
   demo = false;
   reviewDetails = null;
   temporaryPractice.clear();
@@ -440,13 +441,27 @@ function render() {
   if (page !== 'application' && location.hash !== '#' + page) {
     history.replaceState(null, '', location.pathname + location.search + '#' + page);
   }
-  const today = new Date().toISOString();
   const reviewCount = state.candidates.filter(candidate => candidate.status === 'In review').length;
-  const currentNavPage = page === 'application' ? 'applications' : page;
-  const nav = currentNav().map(([id, label, name]) => `
-    <a href="#${id}" class="nav-link ${id === currentNavPage ? 'active' : ''}" ${id === currentNavPage ? 'aria-current="page"' : ''}>
+  const primary = role === 'applicant' ? [
+    ['browse','Jobs','briefcase'], ['resume','Resume','file-earmark-person'],
+    ['applications','Applications','file-earmark-text'], ['mock','Practice','mic'],
+  ] : workspacePages().slice(0,4);
+  const group = role === 'applicant' ? ({
+    application:'applications', builder:'resume', saved:'browse', career:'mock', 'ai-work':'resume',
+  }[page] || page) : page;
+  const navItems = pages => pages.map(([id,label,name]) => `
+    <a href="#${id}" class="nav-link ${id === group ? 'active' : ''}" ${id === group ? 'aria-current="page"' : ''}>
       ${icon(name)}<span>${label}</span>${id === 'candidates' && reviewCount ? `<span class="nav-count">${reviewCount}</span>` : ''}
     </a>`).join('');
+  const nav = navItems(primary);
+  const secondary = role === 'applicant' ? [] : workspacePages().slice(4);
+  const sections = role === 'applicant' && page !== 'application' ? {
+    browse: [['browse','All jobs'],['saved','Saved jobs']],
+    resume: [['resume','My resume'],['builder','Resume builder'],['ai-work','AI workspace']],
+    mock: [['mock','Mock interview'],['career','Career plan']],
+  }[group] : null;
+  const contextNav = sections ? `<nav class="context-nav" aria-label="Related pages">${sections.map(([id,label]) =>
+    `<a href="#${id}" ${page===id?'aria-current="page"':''}>${label}</a>`).join('')}</nav>` : '';
   const roleName = role==='admin'?'Administrator':role === 'recruiter' ? 'Recruiter' : 'Applicant';
   const renderedPages = {
     ...suitePages, overview, jobs: () => jobsPage(false), candidates: candidatesPage, interviews, browse: () => jobsPage(true),
@@ -457,8 +472,9 @@ function render() {
     <aside class="sidebar">
       <a class="brand" href="#${currentNav()[0][0]}"><img src="/static/assets/favicon.png" alt="">SmartHire</a>
       <p class="nav-label">${roleName} workspace</p>
-      <nav class="nav-group" aria-label="Workspace">${nav}</nav>
+      <nav class="nav-group" aria-label="Workspace">${nav}${navItems(secondary)}</nav>
       <div class="side-footer">
+        ${role === 'applicant' ? navItems([['settings','Settings','gear']]) : ''}
         <button type="button" class="role-button" data-action="account">
           <span class="role-icon">${icon(role === 'recruiter' ? 'briefcase' : 'mortarboard')}</span>
           <span><strong>${demo ? roleName + ' demo' : escapeHtml(sessionInfo.user.name)}</strong><small>${demo ? 'Sample workspace' : roleName + ' account'}</small></span>
@@ -470,28 +486,28 @@ function render() {
       <header class="topbar">
         <button type="button" class="icon-button sh-menu" data-tool="navigation" aria-label="All workspace pages">${icon('list')}</button>
         <div class="breadcrumb"><span>${roleName} workspace</span>${icon('chevron-right')}<strong>${title}</strong></div>
-        <div class="top-actions">${preferences()}
-          <span class="today-date" aria-label="Today's date">${icon('calendar3')}${dateLabel(today)}</span>
+        <div class="top-actions">
+          ${demo ? '' : `<a class="key-access" href="#api-key" ${page==='api-key'?'aria-current="page"':''}>${icon('key')} API Key <span data-key-state></span></a>`}
+          ${preferences()}
           <button class="quick-search" type="button" data-action="search" aria-label="Quick search">${icon('search')}<span>Quick search</span><kbd>Ctrl K</kbd></button>
           <button class="icon-button" type="button" data-action="activity" aria-label="Recent activity">${icon('bell')}${((reviewCount && role === 'recruiter')||hasNewEvents()) ? '<b class="dot"></b>' : ''}</button>
           <button class="top-role" type="button" data-action="account" aria-label="Account menu"><span class="avatar purple">${demo ? roleName[0] : escapeHtml(initials(sessionInfo.user.name))}</span></button>
         </div>
       </header>
-      <nav class="mobile-nav" aria-label="Workspace">${nav}</nav>
+      <nav class="mobile-nav main-links" aria-label="Workspace">${nav}</nav>
       <main id="main" tabindex="-1" class="main">
         ${demo ? `<div class="sample-banner">
           <span class="sample-caption">${icon('play-circle')} <strong>${roleName} demo</strong> · Sample data</span>
           <button type="button" class="text-button" data-action="exit-demo">Exit demo ${icon('box-arrow-right')}</button>
         </div>` : ''}
         ${state.hub.profile.blind?'<div class="sample-banner">Blind screening is on. Identifying details are hidden. <a href="#settings">Settings</a></div>':''}
-        ${renderedPages[page]()}
+        ${contextNav}${renderedPages[page]()}
       </main>
     </div>`;
   if (page === 'overview') drawChart();
   if (page === 'integrations' || page === 'ai-work' || page === 'api-key') loadAiPanel();
   if (page === 'resume') syncReviewChat(true);
-  const active=document.querySelector('.mobile-nav .active');
-  if(active && active.offsetWidth) active.parentElement.scrollLeft=active.offsetLeft-16;
+  if (!demo) showKeyStatus();
   if(page==='browse' && state.jobs.some(j=>j.open)) filterOpenings();
   if(page==='mock' && practiceSession) paintPractice();
   if(page==='builder' && writer?.result) paintWriter();
@@ -510,6 +526,9 @@ function overview() {
     ['Average match', average === null ? '—' : average + '%', 'stars', 'orange', 'Across scored applications'],
     ['Shortlisted', shortlisted, 'person-check', 'mint', 'Ready for interview prep'],
   ];
+  const nextMeeting = candidates.map(candidate => ({candidate, meeting:state.hub.meetings?.[candidate.id]}))
+    .filter(({meeting}) => meeting?.stage === 'Interview scheduled' && Date.parse(meeting.start_at) >= Date.now())
+    .sort((a,b) => Date.parse(a.meeting.start_at) - Date.parse(b.meeting.start_at))[0];
   const metricHtml = metrics.map(([label, value, name, tone, note]) => `
     <section class="metric">
       <div class="metric-top">${square(name, tone)}<span>${label}</span></div>
@@ -536,6 +555,10 @@ function overview() {
         <i class="bi bi-stars hero-spark"></i><i class="bi bi-check-lg hero-check"></i>
       </div>
     </section>
+    ${nextMeeting ? `<section class="panel provider-link upcoming">
+      <div><h2>Next interview</h2><p>${e(nextMeeting.candidate.name)} · ${e(new Date(nextMeeting.meeting.start_at).toLocaleString())}</p></div>
+      ${tool('View interview','workflow','calendar3','btn secondary',nextMeeting.candidate.id)}
+    </section>` : ''}
     <div class="metrics">${metricHtml}</div>
     <div class="chart-grid">
       <section class="panel">
@@ -666,7 +689,7 @@ function drawChart() {
 
 function candidateTable(candidates, showExperience) {
   if (!candidates.length) return empty('No candidates found', 'Adjust the filters or check back for new applications.', 'people');
-  return `<div class="table-scroll" tabindex="0" aria-label="Candidate list"><table>
+  return `<div class="table-scroll candidate-list" tabindex="0" aria-label="Candidate list"><table>
     <thead><tr><th scope="col">Candidate</th><th scope="col">Job role</th><th scope="col">Match score</th>
     ${showExperience ? '<th scope="col">Experience</th>' : ''}<th scope="col">Status</th><th scope="col">Applied</th><th scope="col"><span>Details</span></th></tr></thead>
     <tbody>${candidates.map(candidate => {
@@ -675,9 +698,9 @@ function candidateTable(candidates, showExperience) {
         <td><button type="button" class="person" data-action="candidate" data-id="${candidate.id}">
           <span class="avatar ${candidate.tone}" aria-hidden="true">${escapeHtml(initials(candidate.name))}</span><span class="person-name">${escapeHtml(candidate.name)}</span>
         </button></td>
-        <td>${escapeHtml(job?.title || candidate.jobTitle || 'Deleted role')}</td><td>${processingBadge(candidate)}</td>
-        ${showExperience ? `<td>${candidate.experience === null ? 'Unreported' : candidate.experience + (candidate.sample ? ' yrs' : ' yrs reported')}</td>` : ''}
-        <td>${statusBadge(candidate.status)}</td><td>${dateLabel(candidate.applied)}</td>
+        <td>${escapeHtml(job?.title || candidate.jobTitle || 'Deleted role')}</td><td><span class="cell-label">Match score</span>${processingBadge(candidate)}</td>
+        ${showExperience ? `<td><span class="cell-label">Experience</span>${candidate.experience === null ? 'Unreported' : candidate.experience + (candidate.sample ? ' yrs' : ' yrs reported')}</td>` : ''}
+        <td><span class="cell-label">Status</span>${statusBadge(candidate.status)}</td><td><span class="cell-label">Applied</span>${dateLabel(candidate.applied)}</td>
         <td><button type="button" class="icon-button row-action" data-action="candidate" data-id="${candidate.id}" aria-label="Review ${escapeHtml(candidate.name)}">${icon('arrow-up-right')}</button></td>
       </tr>`;
     }).join('')}</tbody>
@@ -698,18 +721,25 @@ function visibleCandidates() {
   ).sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || sortNewest(a, b));
 }
 
+function extraFilterCount() {
+  return ['skill','score','experience','from','to'].filter(key => filters[key] !== '').length;
+}
+
 function candidatesPage() {
   return `
-    ${pageHeading('Candidates', 'Ranked by role-specific match score. Review the evidence before updating a decision.')}
+    ${pageHeading('Candidates', 'Ranked by role-specific match score. Review the evidence before updating a decision.', '<a class="btn secondary" href="#compare">Compare resumes</a>')}
     <div class="panel filter-panel">
       <label>Search candidates<input data-filter="name" type="search" placeholder="Name or job role" value="${escapeHtml(filters.name)}"></label>
       <label>Job posting<select data-filter="job">${option('', 'All roles', filters.job)}${state.jobs.map(job => option(job.id, job.title, filters.job)).join('')}</select></label>
       <label>Status<select data-filter="status">${option('', 'All statuses', filters.status)}${statuses.map(status => option(status, status, filters.status)).join('')}</select></label>
-      <label>Minimum score<input data-filter="score" type="number" min="0" max="100" placeholder="0–100" value="${escapeHtml(filters.score)}"></label>
+      <details class="extra-filters" ${extraFilterCount() ? 'open' : ''}>
+      <summary>More filters <span data-extra-count>${extraFilterCount() || ''}</span></summary>
+      <div><label>Minimum score<input data-filter="score" type="number" min="0" max="100" placeholder="0–100" value="${escapeHtml(filters.score)}"></label>
       <label>Matched skill<input data-filter="skill" type="search" placeholder="e.g. Python" value="${escapeHtml(filters.skill)}"></label>
       <label>Minimum experience<input data-filter="experience" type="number" min="0" max="70" placeholder="Years" value="${escapeHtml(filters.experience)}"></label>
       <label>Applied from (UTC)<input data-filter="from" type="date" value="${escapeHtml(filters.from)}"></label>
       <label>Applied through (UTC)<input data-filter="to" type="date" value="${escapeHtml(filters.to)}"></label>
+      </div></details>
       <div class="actions">${button('Clear filters', 'clear-filters', 'x-lg')}</div>
     </div>
     <section class="panel table-panel">
@@ -721,10 +751,8 @@ function candidatesPage() {
 function jobsPage(isApplicant) {
   const jobs = state.jobs.filter(job => isApplicant ? job.open : Boolean(job.archived) === (jobView === 'archived'));
   const reviewAction = button('Post a job', 'new-job', 'plus-lg', 'primary');
-  const alreadyApplied = state.candidates.filter(candidate => candidate.mine).length;
   return `
-    ${isApplicant ? pageHeading('Browse jobs', 'Explore open roles and upload your PDF or DOCX resume.',
-       `<a href="#applications" class="btn secondary">${icon('file-earmark-text')} My applications${alreadyApplied ? ' (' + alreadyApplied + ')' : ''}</a>`) :
+    ${isApplicant ? pageHeading('Browse jobs', 'Find a role that fits your skills and save it for later.') :
       pageHeading('Job postings', 'Create, close, and manage active or archived postings.', reviewAction)}
     ${isApplicant ? `<div class="apply-banner applicant-banner">
       ${square('file-earmark-person', 'purple')}
@@ -919,7 +947,7 @@ async function candidateDialog(id) {
       <section><h3>Matched skills</h3>${candidate.skills.length ? tags(candidate.skills) : '<p>None found</p>'}</section>
       <section><h3>Skills to verify</h3>${candidate.missing.length ? tags(candidate.missing) : '<p>All required skills found</p>'}</section>
     </div>
-    ${evidence.length ? `<details class="resume-section"><summary>Evidence from the resume</summary>
+    ${evidence.length ? `<details class="resume-section" open><summary>Evidence from the resume</summary>
        <dl>${evidence.map(([skill, excerpt]) => `<div><dt>${escapeHtml(skill)}</dt><dd>${escapeHtml(excerpt)}</dd></div>`).join('')}</dl>
     </details>` : ''}
     ${resumeProfile(candidate.profile, candidate.source)}`;
@@ -934,6 +962,9 @@ async function candidateDialog(id) {
         'The match score shows the share of required skills evidenced in the resume. Review proficiency and experience separately.'}</p>` : ''}
       ${candidate.email ? `<p>Applicant contact <a class="text-button" href="mailto:${escapeHtml(candidate.email)}">${escapeHtml(candidate.email)}</a></p>` : ''}
       ${candidate.experience == null ? '' : `<p>Relevant experience: ${candidate.experience} ${candidate.experience === 1 ? 'year' : 'years'}${candidate.sample ? '' : ' reported'}</p>`}
+      ${analysis}
+      ${meetingCard(id)}
+      ${tool('Schedule, notes & offers','workflow','calendar3','btn secondary',id)}
       ${candidate.score == null ? '' : `<div class="guide-link">
         <div><strong>Interview preparation</strong><p>${escapeHtml(candidate.source || 'Structured interview')} · Questions and rating guide</p></div>
         ${button('Interview guide','open-interview','chat-square-text','primary',id)}
@@ -943,15 +974,13 @@ async function candidateDialog(id) {
         <ul>${candidate.insights.highlights.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>
       </section>` : ''}
       ${candidate.canDownload && !state.hub.profile.blind ? reviewChatPanel('application', id) : ''}
-      ${analysis}${preparation}
-      ${meetingCard(id)}
-      ${tool('Schedule, notes & offers','workflow','calendar3','btn secondary',id)}
+      ${preparation}
       <section><h3>Review decision</h3>
         <label class="field">Application status<select id="decision" data-id="${id}">${statuses.map(status => option(status, status, candidate.status)).join('')}</select></label>
       </section>
-      <section><h3>Application timeline</h3><ol class="timeline">
+      <details class="resume-section"><summary>Application timeline</summary><ol class="timeline">
         ${events.map(event => `<li><span>${escapeHtml(event.label)}</span>${dateLabel(event.occurred, true)}</li>`).join('')}
-      </ol></section>
+      </ol></details>
     </div>`, [
       candidate.canDownload ? `<a class="btn secondary" href="/api/applications/${id}/resume" download>${icon('download')} Download resume</a>` : '',
       button('Done', 'close', '', 'primary'),
@@ -970,7 +999,7 @@ function resumeProfile(profile, source) {
     ['Experience', profile.experience],
     ['Projects', profile.projects],
   ];
-  return `<details class="resume-section" open><summary>Parsed resume</summary>
+  return `<details class="resume-section"><summary>Parsed resume</summary>
     ${source ? `<small>${escapeHtml(source)} · Verify these details against the original resume.</small>` : ''}
     <dl>${fields.map(([label, values]) => `
       <div><dt>${label}</dt><dd>${values?.length ? values.map(escapeHtml).join('<br>') : 'No details detected'}</dd></div>`).join('')}
@@ -1109,7 +1138,7 @@ function showAccount() {
   }
   const user = sessionInfo.user;
   showDialog(user.name, label + ' account',
-    `<div class="dialog-main"><p>${escapeHtml(user.email)}</p></div>`,
+    `<div class="dialog-main"><p>${escapeHtml(user.email)}</p><a class="btn secondary" data-rc-work href="#settings">${icon("gear")} Settings</a></div>`,
     button('Sign out', 'sign-out', 'box-arrow-right', 'primary'));
 }
 
@@ -1385,6 +1414,7 @@ document.addEventListener('input', event => {
   if (control.id === 'quick-input') updateSearch(control.value);
   if (control.dataset.filter && role === 'recruiter') {
     filters[control.dataset.filter] = control.value;
+    document.querySelector('[data-extra-count]').textContent = extraFilterCount() || '';
     document.querySelector('#filtered-list').innerHTML = candidateTable(visibleCandidates(), true);
   }
 });
@@ -1459,7 +1489,7 @@ dialog.addEventListener('close', () => {
     document.querySelector('#dialog-body').replaceChildren();
   }
 });
-window.addEventListener('hashchange',()=>{if(dialog.open)dialog.close();render()});
+window.addEventListener('hashchange',()=>{if(dialog.open)dialog.close();render();window.scrollTo(0,0)});
 window.addEventListener('resize', drawChart);
 document.fonts.ready.then(drawChart);
 bootstrap();

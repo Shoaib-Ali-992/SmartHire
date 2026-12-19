@@ -275,9 +275,69 @@ Object.assign(formHandlers, {
 
 let writer = null,
   planned = null;
+// Keep only editable text in memory, never keys, consent, or browser storage.
+let writerDraft = null;
+const unsentQuestions = new Map();
+function questionSlot(form) {
+  const record = form.closest('[data-report]');
+  if (!record) return null;
+  return JSON.stringify([record.dataset.report, record.dataset.version, form.dataset.sh]);
+}
+function rememberEdits(event) {
+  const form = event.target.form;
+  if (!form || leaving || (event.type === 'change' && !event.isTrusted)) return;
+  if (form.dataset.sh === 'writer') {
+    writerDraft = Object.fromEntries(new FormData(form));
+    const hint = document.querySelector('[data-writer-hint]');
+    if (hint) hint.innerHTML = '<span>Changes kept in this tab. Create drafts to refresh the preview.</span>';
+    return;
+  }
+  if (!['rc-ask','pa-ask'].includes(form.dataset.sh) ||
+      !['question','provider','replyLanguage'].includes(event.target.name)) return;
+  const slot = questionSlot(form);
+  if (slot) unsentQuestions.set(slot, {
+    question: form.elements.question.value,
+    replyLanguage: form.elements.replyLanguage?.value,
+    provider: form.elements.provider?.value,
+  });
+}
+document.addEventListener('input', rememberEdits);
+document.addEventListener('change', rememberEdits);
+function restoreQuestions(body) {
+  for (const form of body.querySelectorAll('.rc-ask, [data-sh="pa-ask"]')) {
+    const slot = questionSlot(form);
+    // Take an unsent question into the direct form after connecting a provider.
+    if (form.dataset.sh === 'pa-ask' && !unsentQuestions.has(slot)) {
+      const other = body.querySelector('.rc-ask');
+      const source = other && questionSlot(other);
+      if (source && unsentQuestions.has(source)) {
+        unsentQuestions.set(slot, unsentQuestions.get(source));
+        unsentQuestions.delete(source);
+      }
+    }
+    const saved = unsentQuestions.get(slot);
+    for (const [name,value] of Object.entries(saved || {})) {
+      const field = form.elements[name];
+      if (field && (!field.options || [...field.options].some(o => o.value === value))) field.value = value;
+    }
+    form.elements.provider?.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}
+function submittedQuestion(form) {
+  const slot = questionSlot(form);
+  const sent = unsentQuestions.get(slot);
+  return () => {
+    if (sent === unsentQuestions.get(slot)) unsentQuestions.delete(slot);
+  };
+}
+window.addEventListener('beforeunload', event => {
+  if (leaving || (!writerDraft && ![...unsentQuestions.values()].some(q => q.question.trim()))) return;
+  event.preventDefault();
+  event.returnValue = true;
+});
 function builderPage() {
   const profile = state.hub.profile;
-  const data = writer?.fields || {
+  const data = writerDraft || writer?.fields || {
     name: sessionInfo.user?.name,
     contact: sessionInfo.user?.email,
     skills: profile.skills,
@@ -320,7 +380,7 @@ function builderPage() {
               data.theme,
             ),
           'Create drafts',
-        ),
+        ) + `<p data-writer-hint role="status"><span>${writerDraft ? 'Changes kept in this tab. Create drafts to refresh the preview.' : 'Drafts stay in this tab until you reload or sign out.'}</span></p>`,
       ),
       `<div id="sh-draft" class="sh-stack">${card('Document preview', empty('Add your experience', 'Review examples, refine your wording and check the facts before exporting.', 'file-earmark-text'))}</div>`,
     )} </div>`
@@ -348,12 +408,20 @@ function paintWriter() {
     );
 }
 formHandlers.writer = async (fields) => {
+  const pending = writerDraft;
+  const before = writer;
   const result = await post('/tools/documents', fields);
+  if (leaving || before !== writer) return;
   writer = { fields, result };
+  if (writerDraft === pending) writerDraft = null;
+  if (!$sh('#sh-draft')) return;
+  if (!writerDraft) $sh('[data-writer-hint]').innerHTML = '<span>Preview updated. Export before reloading or signing out.</span>';
   paintWriter();
   $sh('#sh-draft')?.scrollIntoView({ block: 'nearest' });
 };
 toolHandlers['writer-example'] = () => {
+  if (writerDraft && !confirm('Replace your edits with the example?')) return;
+  writerDraft = null;
   writer = {
     fields: {
       name: 'Aisha Shah',
@@ -372,6 +440,7 @@ toolHandlers.rewrite = (idx) => {
   const area = $sh('[data-sh=writer] [name=work]');
   const line = writer.result.resume.filter(([text]) => text.startsWith('• '))[idx][0].slice(2);
   area.value = area.value.replace(line, writer.result.rewrites[idx]);
+  area.dispatchEvent(new Event('input', {bubbles:true}));
   area.focus();
   notify('Edit the suggested wording and create drafts again.');
 };
@@ -1597,6 +1666,25 @@ const translations = {
   'Delete account': 'اکاؤنٹ حذف کریں',
   Cancel: 'منسوخ',
   Done: 'مکمل',
+  'Changes kept in this tab. Create drafts to refresh the preview.': 'تبدیلیاں اسی ٹیب میں محفوظ ہیں۔ نیا پیش منظر دیکھنے کے لیے ڈرافٹ بنائیں۔',
+  'Drafts stay in this tab until you reload or sign out.': 'صفحہ ریفریش کرنے یا سائن آؤٹ کرنے تک ڈرافٹ اس ٹیب میں محفوظ رہے گا۔',
+  'AI workspace':'اے آئی جوابات', 'SmartHire checklist':'اسمارٹ ہائر چیک لسٹ',
+  'Example phrasing':'نمونہ جملہ', 'Ask about your resume':'سی وی کے بارے میں پوچھیں',
+  'Test your connection':'کنکشن کی جانچ', 'Test API':'اے پی آئی آزمائیں',
+  'Add API key':'اے پی آئی کلید شامل کریں', 'Manage API key':'کلید کی سیٹنگز',
+  'Get answers here with your own API key':'اپنی اے پی آئی کلید سے یہاں جواب پائیں',
+  'Next interview':'اگلا انٹرویو', 'View interview':'انٹرویو دیکھیں',
+  'See scoring breakdown':'اسکور کی تفصیل', 'Check now':'ابھی چیک کریں',
+  'Jobs':'نوکریاں', 'Resume':'سی وی', 'Applications':'درخواستیں', 'Practice':'مشق',
+  'All jobs':'تمام نوکریاں', 'More filters':'مزید فلٹر', 'Replace file':'فائل بدلیں',
+  'File options':'فائل کے اختیارات', 'Writing quality':'تحریر کا معیار', 'Skills found':'موجود ہنر',
+  'ATS checks':'اے ٹی ایس جانچ', 'Private review':'نجی جائزہ', 'Review':'جائزہ',
+  'Edit my resume':'سی وی میں ترمیم کریں', 'Change target':'ہدف بدلیں', 'Ask coach':'سوال پوچھیں',
+  'Other review options':'جائزے کے دیگر طریقے', 'Quick guide · private':'نجی رہنمائی',
+  'Get answer here':'یہیں جواب حاصل کریں', 'Remove':'ہٹائیں','Download':'ڈاؤن لوڈ',
+  'First improvement':'پہلی تجویز', 'More suggestions':'مزید تجاویز', 'Interview':'انٹرویو',
+  'Test passed':'ٹیسٹ کامیاب', 'Test failed':'ٹیسٹ ناکام', 'Saved · untested':'محفوظ، ٹیسٹ باقی',
+  'Find a role that fits your skills and save it for later.':'اپنی مہارت کے مطابق نوکری تلاش اور محفوظ کریں۔',
   Notifications: 'اطلاعات',
 };
 let urdu = false;
@@ -1671,10 +1759,18 @@ toolHandlers.navigation = () =>
 document.addEventListener('click', (event) => {
   if (event.target.closest('.sh-all-pages a')) dialog.close();
 });
+toolHandlers['result-section'] = (name) => {
+  if (!currentPrivateCandidate()) return;
+  privatePractice = name === 'interview';
+  privateResult.section = name;
+  render();
+  $sh('.result-tabs [aria-pressed=true]')?.focus({preventScroll:true});
+};
 toolHandlers['from-review'] = () => {
   const c = currentPrivateCandidate(),
     p = c.profile;
   const load = () => {
+    writerDraft = null;
     writer = {
       fields: {
         name: p.name || sessionInfo.user?.name,
@@ -1688,7 +1784,7 @@ toolHandlers['from-review'] = () => {
     go('builder');
     notify('Check the extracted details before creating your drafts.');
   };
-  if (writer) {
+  if (writer || writerDraft) {
     box(
       'Replace current draft?',
       'The builder already has a draft. Your uploaded file stays unchanged.',

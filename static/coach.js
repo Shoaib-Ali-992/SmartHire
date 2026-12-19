@@ -95,9 +95,10 @@ function customInterviewPanel() {
     <h2>Practice with AI questions</h2>
     <p>Choose your role above. Generate questions with your API key or paste questions below. For saved questions, open <a class="text-button" href="#resume">My resume</a>.</p>
     ${personalAction('mock')}
-    ${tool('Prepare interview in ChatGPT','coach-mock','chat-square-text','btn primary')}
+    <details class="workspace-fold"><summary>Other ways to practice</summary>
+    ${tool('Prepare interview in ChatGPT','coach-mock','chat-square-text','btn secondary')}
     ${shForm('coach-custom', field('Interview questions · one per line','questions','','area',
-      'dir="auto" rows="4" maxlength="12000" required placeholder="How did you decide which problem to solve first?"'), 'Start practice')}
+      'dir="auto" rows="4" maxlength="12000" required placeholder="How did you decide which problem to solve first?"'), 'Start practice')}</details>
   </section>`;
 }
 toolHandlers['coach-mock'] = () => {

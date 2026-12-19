@@ -3,8 +3,7 @@ function reviewQuestionField() {
   if (demo) return '';
   const chat = sessionInfo.chatReview && sessionInfo.chatFirst;
   return `<div class="rc-upload">
-    ${sessionInfo.personalAI ? `<small>For direct answers, leave this blank. After review, choose <b>Use my API key</b> in your resume coach.</small>
-    <details><summary>Prepare a separate request now</summary>` : ''}
+    ${sessionInfo.personalAI ? `<details><summary>Optional · Prepare a separate question</summary>` : ''}
     <label class="field">${chat ? 'Question for ChatGPT (optional)' : 'Question for the quick guide (optional)'}
       <textarea name="question" dir="auto" rows="2" maxlength="740" placeholder="What should I improve before applying?"></textarea>
     </label>
@@ -18,7 +17,7 @@ function coachForm(data, answer) {
   const route = canLink ? 'linked' : 'manual';
   const choices = [[route, canLink ? 'ChatGPT · save to SmartHire' : 'ChatGPT · copy prompt'], ['guide','Quick guide · private']];
   if (canLink) choices.push(['manual','ChatGPT · copy without linking']);
-  const initial = chat ? 'linked' : !canLink ? 'manual' : 'guide';
+  const initial = data.personal ? 'guide' : chat ? 'linked' : !canLink ? 'manual' : 'guide';
   const labels = {
     linked:'Make this question, target and redacted resume available to your linked ChatGPT session. You send the prompt next.',
     guide:'Get a private checklist based on your review. No external request.',
@@ -149,15 +148,15 @@ function reviewChatBody(data, node) {
   }
   return `<div class="rc-heading">
       ${square('chat-square-text','purple')}
-      <div><h2>${applicant ? 'Resume coach' : 'Interview guide'}</h2>
+      <div><h2>${applicant ? 'Resume coach' : 'Ask about this role'}</h2>
         <p>${applicant ? 'Get feedback on your resume, ATS checks and interview answers' : 'Review the draft before using it in an interview'}</p></div>
       <span class="ai-pill ${status === 'Saved' ? 'verified' : ''}" role="status">${status}</span>
     </div>
-    ${personalSettings(data.personal)}
+    ${providerLink(data.personal)}
     ${question ? controls : ''}
     ${results.map((r,i) => reviewAnswer(r, i === 0 && !question, applicant, data.personal)).join('')}
     ${question ? '' : controls}
-    <div class="rc-footer"><span>${icon('arrow-repeat')} ${access === 'disabled' ? 'Private review' : 'Saved ChatGPT replies appear here automatically'}</span>
+    <div class="rc-footer"><span>${icon('arrow-repeat')} ${data.personal?.active ? 'Answers saved here' : access === 'disabled' ? 'Private review' : 'Saved replies appear here automatically'}</span>
       <div class="sh-actions">${tool('Check now','rc-refresh','','text-button')}<a class="text-button" href="#ai-work" data-rc-work>AI workspace ${icon('arrow-up-right')}</a></div>
     </div>`;
 }
@@ -180,21 +179,12 @@ async function syncReviewChat(force = false) {
       data.results?.map(r => [r.id,r.review_status])]);
     if (key === node.reportKey) return;
     node.hidden = data.hidden || (node.dataset.kind === 'application' && !data.personal && data.access === 'disabled' && !data.results.length);
-    const draft = body.querySelector('.rc-ask');
+    if (data.personal) showKeyStatus(data.personal);
+    node.dataset.version = data.version ?? '';
     const old = node.currentReply;
     node.currentReply = data.results?.[0]?.id;
     body.innerHTML = node.hidden ? '' : reviewChatBody(data, node);
-    const next = body.querySelector('.rc-ask');
-    if (next) {
-      if (draft) {
-        for (const key of ['provider','replyLanguage','question']) {
-          const value = draft.elements[key].value;
-          const field = next.elements[key];
-          if (!field.options || [...field.options].some(o => o.value === value)) field.value = value;
-        }
-      }
-      next.elements.provider.dispatchEvent(new Event('change',{bubbles:true}));
-    }
+    restoreQuestions(body);
     if (node.reportKey && node.currentReply && old !== node.currentReply) notify('New feedback saved.');
     node.reportKey = key;
   } catch (err) {
@@ -235,12 +225,15 @@ formHandlers['rc-ask'] = async ({provider}, _, form) => {
   if (provider === 'manual') return standaloneReview(form);
   const question = provider === 'linked' ? coachQuestion(form) : form.elements.question.value.trim();
   const node = form.closest('[data-report]');
+  const clear = submittedQuestion(form);
   await post(node.dataset.report, {action: 'ask', question, share: provider === 'linked'});
+  clear();
   if (node.isConnected) await syncReviewChat(true);
 };
 toolHandlers['rc-fill'] = (key, btn) => {
   const input = btn.form.elements.question;
   input.value = coachTasks[key][1];
+  input.dispatchEvent(new Event('input',{bubbles:true}));
   input.focus();
 };
 toolHandlers['rc-share'] = async (id, btn) => {

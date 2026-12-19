@@ -1,3 +1,35 @@
+// State labels only. A different session credential always needs a fresh test.
+let keyRevision, keyTest = '', keyLookup;
+function showKeyStatus(config) {
+  if (config) {
+    keyLookup = null;
+    const revision = config.active?.revision || null;
+    if (revision !== keyRevision) keyTest = '';
+    keyRevision = revision;
+  } else if (keyRevision === undefined && !keyLookup && currentPage()[0] !== 'api-key' && sessionInfo.personalAI) {
+    const lookup = keyLookup = {};
+    api('/personal-ai').then(info => {
+      if (lookup === keyLookup && !leaving) showKeyStatus(info);
+    }).catch(() => { if (keyLookup === lookup) keyLookup = null; });
+  }
+  const label = keyRevision ? (keyTest || 'Saved · untested') : '';
+  document.querySelectorAll('[data-key-state]').forEach(node => {
+    node.replaceChildren();
+    node.dataset.state = !keyRevision ? '' : keyTest === 'Test passed' ? 'pass' : keyTest ? 'fail' : 'saved';
+    if (label) {
+      const span = document.createElement('span');
+      span.textContent = label;
+      node.append(span);
+    }
+  });
+}
+function providerLink(config) {
+  if (!config) return '';
+  const active = config.active;
+  return `<div class="provider-link"><div>${icon('key')} <strong>${active ?
+    `${e(config.options[active.provider])} · <bdi>${e(active.model)}</bdi>` : 'Get answers here with your own API key'}</strong></div>
+    <a href="#api-key" class="btn secondary" data-rc-work>${active ? 'Manage API key' : 'Add API key'} ${icon('arrow-right')}</a></div>`;
+}
 // The key goes from this password field to a same-origin POST. No browser storage.
 suitePages['api-key'] = () => intro('API Key',
   'Connect your own AI provider for this sign-in. Your key is never shared with other accounts.', aiRefresh()) +
@@ -6,7 +38,7 @@ suitePages['api-key'] = () => intro('API Key',
 function apiTest(config) {
   const {active,options,testQuestion} = config;
   return `<div class="pa-test">
-    <h3>Test your connection</h3>
+    <h3>Test your connection <span data-key-state></span></h3>
     <p>${e(testQuestion)}</p>
     <small>Test API sends this sample question to ${e(options[active.provider])} using your saved key. No resume is sent. Provider charges may apply.</small>
     ${tool('Test API','pa-test','play-circle','btn primary',active.revision)}
@@ -21,8 +53,10 @@ toolHandlers['pa-test'] = async (revision, btn) => {
   result.textContent = 'Waiting for a response from your provider…';
   try {
     const response = await post('/personal-ai/test', {revision, consent:true});
+    if (keyRevision === revision) { keyTest = "Test passed"; showKeyStatus(); }
     result.innerHTML = `<strong>API test passed · ${e(response.model)}</strong>${feedbackView.render(response.answer)}`;
   } catch (error) {
+    if (keyRevision === revision) { keyTest = "Test failed"; showKeyStatus(); }
     result.innerHTML = `<strong>API test failed</strong><p class="form-error">${e(error.message)}</p>`;
   }
 };
@@ -95,6 +129,9 @@ toolHandlers['pa-models'] = async (_,btn) => {
   }
 };
 async function refreshPersonal(el, message) {
+  keyRevision = undefined;
+  keyTest = "";
+  keyLookup = null;
   const node = el.closest('[data-report]');
   if (node) {
     node.reportKey = '';
@@ -138,7 +175,9 @@ formHandlers['pa-ask'] = async (_,id,form) => {
   const question = coachQuestion(form);
   if (!question) throw Error('Enter a question.');
   const path = node.dataset.report.replace('/ai-report/', '/personal-ai/');
+  const clear = submittedQuestion(form);
   await post(path,{question,revision,version,consent:form.elements.consent.checked});
+  clear();
   if (node.isConnected) await syncReviewChat(true);
 };
 
