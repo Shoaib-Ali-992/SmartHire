@@ -87,23 +87,68 @@ def headers(p, key):
     return {"Authorization": "Bearer " + key}
 
 
+# Providers expose a mixture of chat, embedding, speech and image endpoints.
+_NON_CHAT = re.compile(
+    r"(?:^|[-./_:])(?:embed(?:ding)?s?|moderation|whisper|transcribe|tts|speech|audio|"
+    r"realtime|image|video|imagen|veo|lyria|live|rerank|guard|safeguard|dall-e|sora|"
+    r"deep-research|computer-use|search-preview|canopylabs|orpheus)(?:[-./_:]|$)", re.I)
+
+
+def text_candidate(p, item):
+    if not isinstance(item, dict) or item.get("active") is False:
+        return None
+    name = item.get("id")
+    if p == "gemini":
+        if "generateContent" not in (item.get("supportedGenerationMethods") or []):
+            return None
+        name = (item.get("name") or "").removeprefix("models/")
+    if p == "together" and item.get("type") not in (None, "chat", "language"):
+        return None
+    if p == "mistral" and (item.get("capabilities") or {}).get("completion_chat") is False:
+        return None
+    if p == "openrouter":
+        arch = item.get("architecture") or {}
+        for field in ("input_modalities", "output_modalities"):
+            if arch.get(field) and "text" not in arch[field]:
+                return None
+    if valid_model(p, name) and not _NON_CHAT.search(name):
+        return name
+
+
 def models(p, key):
-    doc = P.request_json(SERVICES[p][1] + "/models", headers(p, key), max_bytes=4000000)
-    items = doc.get("models" if p == "gemini" else "data")
-    if not isinstance(items, list):
-        raise P.ProviderError()
-    names = set()
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        name = item.get("id")
-        if p == "gemini":
-            if "generateContent" not in (item.get("supportedGenerationMethods") or []):
-                continue
-            name = str(item.get("name")).removeprefix("models/")
-        if valid_model(p, name) and key not in name:
-            names.add(name)
-    return sorted(names)[:500]
+    from urllib.parse import urlencode
+    endpoint = SERVICES[p][1] + "/models"
+    auth = headers(p, key)
+    names, seen = set(), set()
+    params = {"gemini": {"pageSize": 1000}, "anthropic": {"limit": 1000}}.get(p, {})
+    for _ in range(8):
+        url = endpoint + ("?" + urlencode(params) if params else "")
+        # Together returns a JSON array. Its other API responses are objects.
+        opts = {"allow_array": True} if p == "together" else {}
+        doc = P.request_json(url, auth, max_bytes=8_000_000, **opts)
+        if p == "together" and isinstance(doc, list):
+            items = doc
+        else:
+            items = doc.get("models" if p == "gemini" else "data")
+        if not isinstance(items, list):
+            raise P.ProviderError()
+        for item in items:
+            name = text_candidate(p, item)
+            if name and key not in name:
+                names.add(name)
+        if p == "gemini" and doc.get("nextPageToken"):
+            param, cursor = "pageToken", doc["nextPageToken"]
+        elif p in ("anthropic", "openai") and doc.get("has_more"):
+            param, cursor = "after_id" if p == "anthropic" else "after", doc.get("last_id")
+        else:
+            return sorted(names, key=str.casefold)
+        if (not isinstance(cursor, str) or not cursor or len(cursor) > 2048
+                or cursor in seen or key in cursor):
+            raise P.ProviderError()
+        seen.add(cursor)
+        params[param] = cursor
+    raise P.ProviderError()
+
 
 
 def generate(p, model, key, prompt):

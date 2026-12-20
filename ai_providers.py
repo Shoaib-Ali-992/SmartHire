@@ -138,7 +138,7 @@ def external(c):
     return any(active(c, feature) in APIS for feature in FEATURES)
 
 
-def request_json(url, headers, body=None, *, max_bytes=256000):
+def request_json(url, headers, body=None, *, max_bytes=256000, allow_array=False):
     try:
         with requests.Session() as http:
             http.trust_env = False
@@ -159,8 +159,11 @@ def request_json(url, headers, body=None, *, max_bytes=256000):
                             max(2, min(604800, int(delay))) if delay.isdigit() and len(delay) < 8 else 120
                         )
                     raise error
-                data = json.loads(r.raw.read(max_bytes + 1, decode_content=True))
-                if not isinstance(data, dict):
+                raw = r.raw.read(max_bytes + 1, decode_content=True)
+                if len(raw) > max_bytes:
+                    raise ValueError
+                data = json.loads(raw)
+                if not isinstance(data, dict) and not (allow_array and isinstance(data, list)):
                     raise ValueError
                 return data
     except ProviderError:

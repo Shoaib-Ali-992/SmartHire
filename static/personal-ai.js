@@ -77,14 +77,7 @@ function personalSettings(config, expanded = false) {
           ${selectBox('Provider','service',Object.entries(options),active?.provider || 'gemini')}
           ${field('API key','credential','','password','autocomplete="new-password" minlength="12" maxlength="1024" required spellcheck="false" placeholder="Paste your provider key"')}
         </div>
-        <div class="pa-model">
-          ${field('Text model ID','model',active?.model || '','text',`maxlength="160" required autocomplete="off" spellcheck="false" placeholder="Enter a model ID"`)}
-          ${tool('Load models','pa-models','arrow-repeat')}
-        </div>
-        <label class="field" data-pa-choices hidden>Available models
-          <select name="available"></select>
-        </label>
-        <small data-pa-info role="status">Load models sends the key to the selected provider without your document. You can also enter a model ID manually.</small>
+        ${modelPicker(active)}
         <details class="budget-options"><summary>Usage limits & cost estimates</summary>
         ${field('Maximum calls per day (UTC)','dayLimit',config.usage?.cap || 20,'number','min="1" max="200" required')}
         <div class="coach-selects">${field('Input USD / 1M tokens','inputPrice','','number','step="any" min="0" max="10000"')}
@@ -97,44 +90,114 @@ function personalSettings(config, expanded = false) {
     </details>
   </div>`;
 }
-function clearModels(form) {
-  form.elements.available.replaceChildren();
-  form.querySelector('[data-pa-choices]').hidden = true;
-  form.querySelector('[data-pa-info]').textContent = 'Load models or enter a text model ID from this provider.';
-  formError(form, '');
+// The offline catalog never transmits a credential. Only an explicit lookup uses the key.
+const modelManual = '__custom__';
+const pickerLists = new WeakMap();
+function modelOptions(ids, selected, filter='') {
+  const matches=ids.filter(id=>id.toLowerCase().includes(filter.toLowerCase()));
+  if(!filter && selected && selected!==modelManual && !matches.includes(selected)) matches.unshift(selected);
+  return option('', matches.length ? 'Select a text model' : 'No matching models', selected) +
+    matches.map(id=>option(id,id,selected)).join('') +
+    option(modelManual,'Other · Enter a model ID',selected);
+}
+function modelCaption(ids, live) {
+  return live ? `${ids.length} models listed by your provider. Generation access can vary by account.` :
+    `${ids.length} catalog suggestions. Load models uses your key to check the selected provider’s current list. No resume is sent.`;
+}
+function modelPicker(active) {
+  const ids = modelCatalog[active?.provider || 'gemini'];
+  return `<div class="pa-picker">
+    <label class="field" data-model-filter ${ids.length<12?'hidden':''}>Search models
+      <input type="search" name="modelFilter" dir="ltr" autocomplete="off" placeholder="Filter by model name">
+    </label>
+    <div class="pa-model">
+      <label class="field">Model
+        <select name="model" required dir="ltr">${modelOptions(ids,active?.model||'')}</select>
+      </label>
+      ${tool('Load models','pa-models','arrow-repeat')}
+    </div>
+    <label class="field" data-custom-model hidden>Custom model ID
+      <input name="customModel" maxlength="160" dir="ltr" autocomplete="off" spellcheck="false" disabled>
+    </label>
+    <small data-pa-info role="status">${modelCaption(ids,false)}</small>
+  </div>`;
+}
+function manualMode(form) {
+  const custom = form.elements.model.value === modelManual;
+  form.querySelector('[data-custom-model]').hidden = !custom;
+  form.elements.customModel.disabled = !custom;
+  form.elements.customModel.required = custom;
+  if(!custom) form.elements.customModel.value = '';
+}
+function showModelList(form, live, reset=false) {
+  const {model,modelFilter,service} = form.elements;
+  const ids=live || modelCatalog[service.value];
+  const selected = !reset && (model.value===modelManual || ids.includes(model.value)) ? model.value : '';
+  pickerLists.set(form,ids);
+  modelFilter.value='';
+  form.querySelector('[data-model-filter]').hidden=ids.length<12;
+  model.innerHTML=modelOptions(ids,selected);
+  manualMode(form);
+  form.querySelector('[data-pa-info]').textContent=modelCaption(ids,!!live);
+  formError(form,'');
 }
 document.addEventListener('change', ({target}) => {
-  if (target.form?.dataset.sh !== 'pa-connect') return;
-  if (target.name === 'available') {
-    target.form.elements.model.value = target.value;
-    return;
+  const form=target.form;
+  if (form?.dataset.sh !== 'pa-connect') return;
+  if (target.name === 'model') {
+    manualMode(form);
+    if(target.value===modelManual) form.elements.customModel.focus();
   }
   if (target.name !== 'service') return;
-  target.form.elements.credential.value = '';
-  target.form.elements.model.value = '';
-  clearModels(target.form);
+  delete form.dataset.lookup;
+  delete form.dataset.listSource;
+  form.elements.credential.value = '';
+  form.elements.inputPrice.value = form.elements.outputPrice.value = '';
+  showModelList(form,null,true);
 });
 document.addEventListener('input', ({target}) => {
-  if (target.name === 'credential' && target.form?.dataset.sh === 'pa-connect') clearModels(target.form);
+  const form=target.form;
+  if(form?.dataset.sh !== 'pa-connect') return;
+  if(target.name==='credential') {
+    if(form.dataset.lookup || form.dataset.listSource==='live') {
+      delete form.dataset.lookup;
+      delete form.dataset.listSource;
+      showModelList(form,null);
+    }
+    return;
+  }
+  if(target.name==='modelFilter') {
+    const {service,model}=form.elements;
+    model.innerHTML=modelOptions(pickerLists.get(form) || modelCatalog[service.value],model.value,target.value.trim());
+    manualMode(form);
+  }
 });
+let lookupSequence=0;
 toolHandlers['pa-models'] = async (_,btn) => {
-  const form = btn.form;
-  const {credential, service, model} = form.elements;
-  if (!credential.reportValidity()) return;
-  const key = credential.value.trim(), provider = service.value;
-  const info = form.querySelector('[data-pa-info]');
-  info.textContent = 'Looking up models…';
+  const form=btn.form;
+  const {credential,service,model}=form.elements;
+  if(!credential.reportValidity())return;
+  const provider=service.value, key=credential.value.trim();
+  const run=form.dataset.lookup=String(++lookupSequence);
+  const current=()=>form.isConnected && form.dataset.lookup===run &&
+    service.value===provider && credential.value.trim()===key;
+  const info=form.querySelector('[data-pa-info]');
+  info.textContent='Loading models from your provider…';
   try {
-    const data = await post('/personal-ai', {action:'models', key, provider});
-    if (!form.isConnected || service.value !== provider || credential.value.trim() !== key) return;
-    form.elements.available.replaceChildren(new Option('Select a text model', ''), ...data.models.map(id => new Option(id,id)));
-    form.querySelector('[data-pa-choices]').hidden = !data.models.length;
-    info.textContent = data.models.length ? 'Choose a text model from the list or type its ID. Some models may not support text.' : 'No list available. Enter a text model ID manually.';
-    (data.models.length ? form.elements.available : model).focus();
-  } catch (err) {
-    if (service.value === provider && credential.value.trim() === key) info.textContent = err.message + ' You can enter a model ID manually.';
+    const {models}=await post('/personal-ai',{action:'models',key,provider});
+    if(!current())return;
+    if(!models.length)throw Error('No text models were returned.');
+    form.dataset.listSource='live';
+    showModelList(form,models);
+    model.focus();
+  } catch(err) {
+    if(current()) {
+      showModelList(form,null);
+      info.textContent=err.message+' Showing catalog suggestions. You can retry or select Other.';
+    }
   }
 };
+
 async function refreshPersonal(el, message) {
   keyRevision = undefined;
   keyTest = "";
@@ -146,7 +209,10 @@ async function refreshPersonal(el, message) {
   } else if (el.isConnected) await loadAiPanel();
   notify(message);
 }
-formHandlers['pa-connect'] = async ({service,credential,model,dayLimit,inputPrice,outputPrice}, _, form) => {
+formHandlers['pa-connect'] = async ({service,credential,model,customModel,dayLimit,inputPrice,outputPrice}, _, form) => {
+  if(model===modelManual) model=customModel.trim();
+  if(!model) throw Error('Select a text model or enter a model ID.');
+  delete form.dataset.lookup;
   const key = credential.trim();
   form.elements.credential.value = '';
   await post('/personal-ai',{action:'connect',provider:service,key,model,dayLimit,inputPrice,outputPrice});

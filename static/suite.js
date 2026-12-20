@@ -1447,6 +1447,13 @@ toolHandlers.preview = async (_, btn) => {
 
 // Locale entries apply to interface text only. User documents and employer content retain their original language.
 const translations = {
+  'Search models': 'ماڈل تلاش کریں',
+  'Model': 'ماڈل',
+  'Select a text model': 'ٹیکسٹ ماڈل منتخب کریں',
+  'Load models': 'ماڈلز لوڈ کریں',
+  'No matching models': 'کوئی ماڈل نہیں ملا',
+  'Other · Enter a model ID': 'دیگر · ماڈل آئی ڈی درج کریں',
+  'Custom model ID': 'ماڈل کی آئی ڈی',
   Reset: 'دوبارہ شروع کریں',
   'Sample data': 'نمونہ ڈیٹا',
   'Explore open roles and upload your PDF or DOCX resume.':

@@ -175,3 +175,48 @@ class PersonalAI(unittest.TestCase):
             self.assertEqual(res.status_code, 502)
             self.assertIn("rejected", res.json["error"])
             self.assertNotIn(self.key, res.text)
+
+    def test_models_for_all_providers(self):
+        for provider in AI.SERVICES:
+            with self.subTest(provider=provider):
+                items = [{"id": "chat-alpha"}, {"id": "chat-alpha"}, {"id": "text-embedding-3-small"},
+                         {"id": "whisper-large"}, {"id": self.key}, {"id": "<bad>"}, {"id": "off","active":False}]
+                doc = {"data": items}
+                if provider == "gemini":
+                    doc = {"models":[{"name":"models/chat-alpha","supportedGenerationMethods":["generateContent"]},
+                                     {"name":"models/embed","supportedGenerationMethods":["embedContent"]}]}
+                elif provider == "together":
+                    doc = items + [{"id":"speech-only","type":"audio"}]
+                elif provider == "openrouter":
+                    items.append({"id":"generate","architecture":{"output_modalities":["image"]}})
+                elif provider == "mistral":
+                    items.append({"id":"other","capabilities":{"completion_chat":False}})
+                with patch.object(AI.P, "request_json",return_value=doc) as http:
+                    result=self.f.mutate(self.uid,"/api/personal-ai",body=dict(
+                        action="models",provider=provider,key=self.key))
+                    self.assertEqual(result.status_code,200)
+                    self.assertEqual(result.json["models"],["chat-alpha"])
+                    self.assertNotIn(self.key,result.text)
+                    url,headers=http.call_args.args
+                    self.assertEqual(url.split("?")[0],AI.SERVICES[provider][1]+"/models")
+                    self.assertEqual(headers,AI.headers(provider,self.key))
+        self.assertIsNone(self.uid.get("/api/personal-ai").json["active"])
+
+    def test_model_pagination_and_duplicates(self):
+        gemini=dict(name="models/flash",supportedGenerationMethods=["generateContent"])
+        pages=[{"models":[gemini],"nextPageToken":"token+a&b"},
+               {"models":[gemini,dict(gemini,name="models/pro")]}]
+        with patch.object(AI.P,"request_json",side_effect=pages) as api:
+            self.assertEqual(AI.models("gemini",self.key),["flash","pro"])
+            self.assertIn("pageToken=token%2Ba%26b",api.call_args.args[0])
+        pages=[{"data":[{"id":"sonnet"}],"has_more":True,"last_id":"sonnet"},
+               {"data":[{"id":"haiku"}],"has_more":False}]
+        with patch.object(AI.P,"request_json",side_effect=pages) as api:
+            self.assertEqual(AI.models("anthropic",self.key),["haiku","sonnet"])
+            self.assertIn("after_id=sonnet",api.call_args.args[0])
+        with patch.object(AI.P,"request_json",return_value=pages[0]):
+            with self.assertRaises(AI.P.ProviderError):
+                AI.models("anthropic",self.key)
+        with patch.object(AI.P,"request_json",return_value={"data":[{"id":"text-"+str(i)} for i in range(505)]}):
+            self.assertEqual(len(AI.models("openrouter",self.key)),505)
+
