@@ -84,3 +84,33 @@ CREATE TABLE IF NOT EXISTS review_history (
 );
 CREATE TABLE IF NOT EXISTS worker_health (id TEXT PRIMARY KEY,updated INTEGER NOT NULL);
 """
+
+SQL += """
+CREATE TABLE IF NOT EXISTS workspace_provider (
+ id TEXT PRIMARY KEY, revision TEXT UNIQUE NOT NULL, provider TEXT NOT NULL,
+ model TEXT NOT NULL, secret BLOB NOT NULL, daily INTEGER NOT NULL, monthly INTEGER NOT NULL,
+ per_user INTEGER NOT NULL, input_price REAL, output_price REAL
+);
+CREATE TABLE IF NOT EXISTS workspace_meter (
+ id TEXT PRIMARY KEY, owner TEXT REFERENCES users(id) ON DELETE SET NULL,
+ period TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, state TEXT NOT NULL,
+ input_tokens INTEGER, output_tokens INTEGER, estimated_usd REAL
+);
+CREATE INDEX IF NOT EXISTS workspace_meter_utc ON workspace_meter(period,owner);
+CREATE TABLE IF NOT EXISTS review_reports (
+ review_id TEXT PRIMARY KEY REFERENCES private_reviews(id) ON DELETE CASCADE,
+ result_id TEXT UNIQUE NOT NULL REFERENCES ai_results(id) ON DELETE CASCADE
+);
+INSERT INTO review_reports(review_id,result_id)
+ SELECT review_id,result_id FROM review_jobs WHERE result_id IS NOT NULL
+ ON CONFLICT(review_id) DO NOTHING;
+"""
+
+
+SQL += """
+CREATE TABLE IF NOT EXISTS review_steps (
+ review_id TEXT REFERENCES private_reviews(id) ON DELETE CASCADE,
+ step TEXT NOT NULL, completed TEXT NOT NULL, PRIMARY KEY(review_id,step)
+);
+"""
+

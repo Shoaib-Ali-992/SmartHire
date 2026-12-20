@@ -424,7 +424,7 @@ function myResumePage() {
   const first = coaching.edits[0];
   const ats = candidate.ats;
   const sections = [['review','Review'], ...(ats ? [['ats','ATS checks']] : []),
-    ['interview','Interview'], ...(demo ? [] : [['coach','Ask coach']])];
+    ['interview','Interview'], ...(demo ? [] : [['plan','Action plan'],['coach','Ask coach']])];
   const section = privatePractice ? 'interview' :
     privateResult.section && sections.some(([id]) => id === privateResult.section) ? privateResult.section : 'review';
   return `<div class="review-page results">
@@ -461,6 +461,7 @@ function myResumePage() {
     ${feedbackPanel(candidate, coaching, true)}` : ''}
     ${section === 'interview' ? practicePanel(candidate, coaching, general ? 'your next interview' : title) : ''}
     ${section === 'ats' ? atsFindings(ats) + actionRow(tool('Edit my resume','from-review','pencil-square','btn primary')) : ''}
+    ${section === 'plan' ? actionPlan(candidate) : ''}
     ${section === 'coach' ? reviewChatPanel('resume', review.id) : ''}
   </div>`;
 }

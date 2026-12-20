@@ -129,6 +129,7 @@ async function refreshWorkspace() {
   workspace.hub=hub;
   if (requestId !== refreshSequence || leaving) return;
   state = workspace;
+  if (role === "applicant") sessionInfo.workspaceAI = workspace.workspaceAI;
 }
 
 function renderAuth(error = '') {

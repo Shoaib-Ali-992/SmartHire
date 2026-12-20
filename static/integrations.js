@@ -133,6 +133,7 @@ function integrationPage(data) {
     : shForm('ai-routing', setup, 'Save preferences');
   return (
     `<div class="provider-link"><strong>Workspace settings · All users</strong>${demo?'':'<a class="text-button" href="#api-key">My personal API key</a>'}</div>` +
+    workspaceControls(data) +
     card(
       'Processing preferences',
       routing + (!demo && data.items.some(x => x.id === 'chatgpt' && x.enabled && x.configured)

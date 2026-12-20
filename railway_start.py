@@ -45,6 +45,7 @@ def configured(env):
         "SH_BEHIND_PROXY": "1",
         "SH_LOCAL_AI": "0",
         "SH_EXTERNAL_AI": "0",
+        "SH_WORKSPACE_AI": "1" if env.get("SH_WORKSPACE_AI","1") == "1" else "0",
         "SH_PERSONAL_AI": "1" if env.get("SH_PERSONAL_AI", "1") == "1" else "0",
         "SH_AI_DAILY_LIMIT": "0",
         "SH_RESUME_RETENTION_DAYS": "7",

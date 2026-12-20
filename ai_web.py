@@ -7,6 +7,7 @@ import time
 import ai_records as R
 import personal_ai as personal
 import ai_providers as P
+import workspace_ai
 import ai_oauth as O
 from db import write
 from storage import unlock
@@ -47,7 +48,7 @@ def report_rows(c, uid, ref, review_id=None, job_id=None):
     # Keep drafts for previous targets in AI workspace, never under a new target.
     if review_id:
         filters = """r.private_owner=? AND ((r.category='Resume answer' AND q.review_id=?)
-            OR (r.category='Full review' AND EXISTS (SELECT 1 FROM review_jobs t
+            OR (r.category='Full review' AND EXISTS (SELECT 1 FROM review_reports t
               WHERE t.review_id=? AND t.result_id=r.id))
             OR (r.category NOT IN ('Resume answer','Full review') AND (r.job_id IS NULL OR r.job_id=?)))"""
         args = (uid, review_id, review_id, job_id)
@@ -57,7 +58,7 @@ def report_rows(c, uid, ref, review_id=None, job_id=None):
     rows = c.execute(
         """SELECT r.id,r.provider,r.mode,r.category,r.generated,r.review_status,r.payload FROM ai_results r
         LEFT JOIN ai_questions q ON q.response_id=r.id
-        WHERE r.owner=? AND r.resume_id=? AND r.resume_version=? AND ((r.provider='chatgpt' AND r.mode='connector') OR r.mode='personal') AND """ + filters + " ORDER BY r.generated DESC,r.id LIMIT 6",
+        WHERE r.owner=? AND r.resume_id=? AND r.resume_version=? AND ((r.provider='chatgpt' AND r.mode='connector') OR r.mode IN ('personal','workspace')) AND """ + filters + " ORDER BY r.generated DESC,r.id LIMIT 6",
         (uid, ref["resume_id"], str(ref["resume_version"]), *args),
     ).fetchall()
     results = []
@@ -74,6 +75,7 @@ def setup(app, db, account, require, limit):
 
     O.setup(app, db, account, limit)
     personal.setup(app, db, require, limit)
+    workspace_ai.setup(app, db, require, limit)
 
     def check_role(user):
         if user["role"] not in ("applicant", "recruiter"):
@@ -154,7 +156,7 @@ def setup(app, db, account, require, limit):
     @app.get("/api/integrations")
     @require("admin")
     def integrations(user):
-        return jsonify(**admin_view(), personal=personal.settings(db(), app, user))
+        return jsonify(**admin_view(), workspace=workspace_ai.panel(db()), personal=personal.settings(db(), app, user))
 
     @app.post("/api/integrations")
     @require("admin")
@@ -178,6 +180,8 @@ def setup(app, db, account, require, limit):
                         raise ApiError("Configure and enable the provider first.")
                     if p in P.APIS and b.get("allowCosts") is not True:
                         raise ApiError("Acknowledge usage charges first.")
+                    if key == "private" and p in P.APIS and workspace_ai.current(c):
+                        raise ApiError("Remove the workspace key before enabling a separate private API route.")
                     R.put(c, "route." + key, p)
                 R.put(c, "queue", "1" if b["queue"] else "0")
                 R.audit(c, user["id"], "AI routes · " + " · ".join(k + "=" + v for k, v in routes.items()))

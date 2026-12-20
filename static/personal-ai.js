@@ -101,6 +101,7 @@ function modelOptions(ids, selected, filter='') {
     option(modelManual,'Other · Enter a model ID',selected);
 }
 function modelCaption(ids, live) {
+  if(!sessionInfo.personalAI) return 'Catalog suggestions. Check model availability with your provider.';
   return live ? `${ids.length} models listed by your provider. Generation access can vary by account.` :
     `${ids.length} catalog suggestions. Load models uses your key to check the selected provider’s current list. No resume is sent.`;
 }
@@ -114,7 +115,7 @@ function modelPicker(active) {
       <label class="field">Model
         <select name="model" required dir="ltr">${modelOptions(ids,active?.model||'')}</select>
       </label>
-      ${tool('Load models','pa-models','arrow-repeat')}
+      ${sessionInfo.personalAI ? tool('Load models','pa-models','arrow-repeat') : ''}
     </div>
     <label class="field" data-custom-model hidden>Custom model ID
       <input name="customModel" maxlength="160" dir="ltr" autocomplete="off" spellcheck="false" disabled>
@@ -143,7 +144,7 @@ function showModelList(form, live, reset=false) {
 }
 document.addEventListener('change', ({target}) => {
   const form=target.form;
-  if (form?.dataset.sh !== 'pa-connect') return;
+  if (!['pa-connect','workspace-enable'].includes(form?.dataset.sh)) return;
   if (target.name === 'model') {
     manualMode(form);
     if(target.value===modelManual) form.elements.customModel.focus();
@@ -157,7 +158,7 @@ document.addEventListener('change', ({target}) => {
 });
 document.addEventListener('input', ({target}) => {
   const form=target.form;
-  if(form?.dataset.sh !== 'pa-connect') return;
+  if(!['pa-connect','workspace-enable'].includes(form?.dataset.sh)) return;
   if(target.name==='credential') {
     if(form.dataset.lookup || form.dataset.listSource==='live') {
       delete form.dataset.lookup;

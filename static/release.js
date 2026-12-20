@@ -12,21 +12,46 @@ function apiAllowance(usage) {
 }
 
 function automaticChoice() {
-  if (demo || !sessionInfo.personalAI) return '';
+  if (demo || !(sessionInfo.personalAI || sessionInfo.workspaceAI)) return '';
   return '<div data-automatic></div>';
 }
 function setAutomatic(active) {
-  document.querySelectorAll('[data-automatic]').forEach(node => {
-    if (node.dataset.rev === (active?.revision || 'empty')) return;
-    node.dataset.rev = active?.revision || 'empty';
-    node.innerHTML = !active ?
-      '<div class="release-row"><span>Private checklist included</span><a class="text-button" href="#api-key" data-rc-work>Connect API for a full review ↗</a></div>' :
-      `<div class="auto-choice"><div>${icon('stars')} <strong>Full API review</strong> · ${e(active.provider)} / ${e(active.model)}</div>
-        <label class="sh-check"><input type="checkbox" name="autoConsent" value="yes">
-        <span>After the checklist, send filtered resume text, job requirements and checks to this provider. Contact filtering can miss details. I agree to provider charges for this review.</span></label>
-        <div data-auto-options hidden>${selectBox('Report language','autoLanguage',[['English','English'],['Urdu','اردو'],['Hindi','हिन्दी'],['Arabic','العربية'],['Spanish','Español'],['French','Français']],urdu?'Urdu':'English')}
-        <small>Includes line edits, skills to document and interview practice. A rate limit may trigger one retry.</small></div>
-      </div>`;
+  const shared=sessionInfo.workspaceAI;
+  const choices=[shared,active].filter(Boolean);
+  document.querySelectorAll('[data-automatic]').forEach(node=>{
+    const stamp=choices.map(x=>x.revision).join('/')||'empty';
+    if(node.dataset.providers===stamp)return;
+    node.dataset.providers=stamp;
+    const selected=choices[0];
+    if(!selected){
+      node.innerHTML='<div class="release-row"><span>Private checklist included</span><a class="text-button" href="#api-key" data-rc-work>Connect API for a full review ↗</a></div>';
+      return;
+    }
+    const title=x=>(x===shared?'Workspace':'Personal')+' · '+x.provider+' / '+x.model;
+    node.innerHTML=`<div class="auto-choice">
+      <div>${icon('stars')} <strong>Optional full review</strong></div>
+      ${choices.length>1 ? selectBox('Provider and billing','reviewSource',choices.map(x=>[x.revision,title(x)]),selected.revision)
+        : '<bdi>'+e(title(selected))+'</bdi>'}
+      <small data-source-note></small>
+      <label class="sh-check"><input type="checkbox" name="autoConsent" value="yes">
+        <span>Send filtered resume text, job requirements and checklist findings to the provider above for this review. Contact filtering can miss details. <span data-charge></span></span></label>
+      <div data-auto-options hidden>${selectBox('Report language','autoLanguage',[['English','English'],['Urdu','اردو'],['Hindi','हिन्दी'],['Arabic','العربية'],['Spanish','Español'],['French','Français']],urdu?'Urdu':'English')}
+        <small>Includes line edits, evidence gaps and interview practice.</small></div>
+    </div>`;
+    const source=node.querySelector('[name=reviewSource]');
+    const choose=()=>{
+      const revision=source?.value||selected.revision;
+      const funded=revision===shared?.revision;
+      node.dataset.rev=revision;
+      node.querySelector('[data-source-note]').textContent=funded?'Covered by the workspace. No personal key required.':'Uses your personal API key. A rate limit may trigger one retry.';
+      node.querySelector('[data-charge]').textContent=funded?'':'I agree to potential provider charges.';
+      node.querySelector('[name=autoConsent]').checked=false;
+      node.querySelector('[data-auto-options]').hidden=true;
+      const other=node.closest('form')?.querySelector('.rc-upload');
+      if(other)other.hidden=false;
+    };
+    source?.addEventListener('change',choose);
+    choose();
   });
 }
 document.addEventListener('change', event=>{
@@ -45,7 +70,7 @@ function autoProgress(status) {
     <div><strong>${icon(done?'check-circle':'stars')} API review · ${e(status)}</strong>
     <p>${done?'Your edits and interview guide are saved with this review.':pending?
       'Your checklist is ready. Your API report will appear here automatically.':
-      'Your checklist remains available. Check the provider and your usage before starting a new request.'}</p></div>
+      'Your checklist is available. If you used a workspace report, ask your administrator to check usage and provider access.'}</p></div>
     ${done?tool('Open report','result-section','arrow-right','btn primary','coach'):pending?'<span class="waiting-dot"></span>':'<a href="#api-key" class="btn secondary">API settings</a>'}
   </div>`;
 }

@@ -8,6 +8,10 @@ SmartHire is a hiring workspace for small teams. Recruiters post roles, review r
 
 Use the smallest available machine and check your personal [included usage](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces) before creating it. Use fictional data only. See [the setup steps](CONNECTORS.md#github-codespaces-pilot).
 
+## Private action plan and optional shared reports
+
+After a resume review, open **Action plan** for six steps, progress tracking, writing score history and interview rehearsal. This works without any API key. Administrators can also offer [opt-in workspace reports](PRODUCTION.md#optional-workspace-funded-resume-reports) with per-person, daily and monthly limits.
+
 ## Automatic review and release checks
 
 Connect a personal API key and choose **Full API review** on a private upload. See [production checks and limits](PRODUCTION.md) for consent, usage, account tiers, verification and recovery.

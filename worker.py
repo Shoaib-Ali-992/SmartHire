@@ -302,6 +302,7 @@ def main():
             if current != last_maintenance:
                 with write(conn):
                     conn.execute("DELETE FROM login_sessions WHERE expires<=?", (int(time.time()),))
+                    conn.execute("DELETE FROM workspace_meter WHERE period<?", ((current-timedelta(days=31)).date().isoformat(),))
                     conn.execute("DELETE FROM api_meter WHERE period<?", ((current-timedelta(days=31)).date().isoformat(),))
                 daily_backup(conn, path)
                 if retention_days > 0:

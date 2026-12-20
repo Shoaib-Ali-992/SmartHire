@@ -102,7 +102,7 @@ function reviewAnswer(item, first, applicant, config) {
   }).join('');
   return `<details class="rc-answer" data-reply="${e(item.id)}" ${first ? 'open' : ''}>
     <summary><strong dir="auto">${feedbackView.inline(fields.question || item.category)}</strong>
-      <small>${item.mode === 'personal' ? e(config?.options[item.provider] || item.provider) + ' · ' + e(fields.model) : 'ChatGPT'} · ${dateLabel(item.generated, true)} · ${e(item.review_status)}</small></summary>
+      <small>${['personal','workspace'].includes(item.mode) ? (item.mode==='workspace'?'Workspace · ':'') + e(config?.options[item.provider] || item.provider) + ' · ' + e(fields.model) : 'ChatGPT'} · ${dateLabel(item.generated, true)} · ${e(item.review_status)}</small></summary>
     ${content}
     <div class="sh-actions coach-actions">
       ${applicant && practice.length ? tool('Practice these questions','coach-practice','mic','btn primary',JSON.stringify(practice)) : ''}

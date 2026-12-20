@@ -17,6 +17,7 @@ import click
 import identity as auth
 import features
 import review_jobs
+import workspace_ai
 import ai_web, ai_records, ai_providers
 from storage import file_key, protect, unlock, scan, snapshot as backup_database
 from flask import Flask, g, jsonify, redirect, request, send_file, session
@@ -344,6 +345,7 @@ def create_app(overrides=None):
             "demoEnabled": not user and app.config["DEMO_ENABLED"],
             "aiEnabled": ai_providers.external(db()),
             "personalAI": bool(user and ai_web.personal.enabled(app)),
+            "workspaceAI": workspace_ai.choice(db(),app) if user and user["role"]=="applicant" else None,
             "chatFirst": ai_providers.preference(db(), "private") == "chatgpt",
             "chatReview": bool(user and user["role"] != "admin" and ai_web.chat_ready(db(), app)),
             "recruiterSignup": not user and bool(app.config["RECRUITER_INVITE"]),
@@ -592,6 +594,7 @@ def create_app(overrides=None):
             for row in data["candidates"]:
                 row.update(name="Candidate " + row["id"][:8], email=None, canDownload=False)
         if not recruiter:
+            data["workspaceAI"] = workspace_ai.choice(db(),app)
             saved = (
                 db()
                 .execute(
@@ -612,7 +615,9 @@ def create_app(overrides=None):
                     .fetchone()
                 )
                 if review:
-                    job = db().execute("SELECT status FROM review_jobs WHERE review_id=?", (review["id"],)).fetchone()
+                    job = db().execute("""SELECT status FROM review_jobs WHERE review_id=?
+                        UNION ALL SELECT 'Ready' AS status FROM review_reports WHERE review_id=?""",
+                        (review["id"],review["id"])).fetchone()
                     data["savedResume"]["review"] = {
                         "automatic": job["status"] if job else None,
                         **dict(review),
@@ -817,7 +822,31 @@ def create_app(overrides=None):
                     report["ats"] = compatibility(text, json.loads(row["target"])["skills"], preview=False)
                 except ResumeError:
                     pass  # A previously saved review remains readable if extraction fails.
+        report["completedSteps"] = [r["step"] for r in db().execute(
+            "SELECT step FROM review_steps WHERE review_id=? ORDER BY step", (str(review_id),)).fetchall()]
         return jsonify(report)
+
+    @app.post("/api/me/reviews/<uuid:review_id>/progress")
+    @require("applicant")
+    def review_progress(user, review_id):
+        rid, body = str(review_id), json_body()
+        step, done = body.get("step"), body.get("done")
+        if step not in ("gap","evidence","presentation","practice","followup","verify") or type(done) is not bool:
+            raise ApiError("Choose a valid review step.")
+        limit("review-progress",user["id"],120,600)
+        with write(db()):
+            if not db().execute("""SELECT 1 FROM private_reviews r JOIN private_resumes p
+                    ON p.applicant_id=r.applicant_id AND p.revision=r.revision
+                    WHERE r.id=? AND r.applicant_id=? AND r.processing='Ready'""",
+                    (rid,user["id"])).fetchone():
+                raise ApiError("This review is unavailable.",404)
+            if done:
+                db().execute("INSERT INTO review_steps VALUES(?,?,?) ON CONFLICT(review_id,step) DO NOTHING",
+                             (rid,step,now()))
+            else:
+                db().execute("DELETE FROM review_steps WHERE review_id=? AND step=?", (rid,step))
+            saved = db().execute("SELECT step FROM review_steps WHERE review_id=? ORDER BY step", (rid,)).fetchall()
+        return jsonify(completedSteps=[r["step"] for r in saved])
 
     @app.post("/api/demo/review")
     def demo_review():

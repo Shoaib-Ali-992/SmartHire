@@ -1447,6 +1447,17 @@ toolHandlers.preview = async (_, btn) => {
 
 // Locale entries apply to interface text only. User documents and employer content retain their original language.
 const translations = {
+  'Action plan': 'عملی منصوبہ',
+  'Private action plan': 'میرا نجی منصوبہ',
+  'Improve your resume': 'ریزیومے بہتر بنائیں',
+  'Prepare for interviews': 'انٹرویو کی تیاری کریں',
+  'Download action plan': 'منصوبہ ڈاؤن لوڈ کریں',
+  'Example to adapt': 'ترمیم کے لیے مثال',
+  'Score history': 'پچھلے اسکور',
+  'Workspace resume reviews': 'ادارے کی طرف سے ریزیومے کا جائزہ',
+  'Optional full review': 'اختیاری تفصیلی جائزہ',
+  'Covered by the workspace. No personal key required.': 'ادارہ اس جائزے کی سہولت دیتا ہے۔ ذاتی کلید درکار نہیں۔',
+  'Tick each step as you finish. Progress is saved for this review only.': 'ہر کام مکمل ہونے پر نشان لگائیں۔ پیش رفت صرف اسی جائزے کے لیے محفوظ ہوگی۔',
   'Search models': 'ماڈل تلاش کریں',
   'Model': 'ماڈل',
   'Select a text model': 'ٹیکسٹ ماڈل منتخب کریں',

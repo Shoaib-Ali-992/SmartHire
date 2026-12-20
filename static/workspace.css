@@ -151,3 +151,50 @@
   .auto-choice,.pipeline,.allowance,.pipeline-overview {padding:14px}
   .stage-grid strong,.allowance strong{font-size:16px; overflow-wrap:anywhere}
 }
+
+.shared-control .shared-caps, .shared-actions { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:14px }
+.shared-control .workspace-fold { border:1px solid var(--border);border-radius:12px }
+.shared-control {scroll-margin-top:95px}
+.shared-control h2 { font-size:18px }
+.shared-control .shared-stats h3 { font-size:13px;color:var(--muted) }
+.shared-stats strong { display:block;margin:6px 0;font-size:19px }
+.shared-control .sh-check input {width:17px;min-width:17px}
+.shared-control .field {min-width:0}
+.shared-control :is(details,.pa-form) {min-width:0}
+.shared-actions details {padding:10px}
+.shared-actions .sh-form {margin-top:12px}
+.auto-choice bdi {font-size:14px;font-weight:600}
+@media(max-width:600px) {
+  .shared-control .shared-stats { grid-template-columns:repeat(2,minmax(0,1fr));padding:12px }
+  .shared-control .coach-selects {grid-template-columns:1fr}
+}
+
+
+.result-tabs {flex-wrap:wrap}
+.plan-page {display:grid; gap:16px;grid-template-columns:minmax(0,1fr)}
+.plan-page .panel {padding:22px;min-width:0;overflow-wrap:anywhere}
+.plan-hero {display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;background:linear-gradient(110deg,var(--purple-bg),var(--paper))}
+.plan-hero h2 {font-size:22px;margin-block:6px}
+.plan-page h3 {font-size:17px;margin:0}
+.plan-page i,.plan-item summary,.plan-hero small {color:var(--accent-dark)}
+.plan-count {flex:1 1 170px;max-width:300px;display:grid;gap:8px;font-size:14px}
+.plan-page progress {accent-color:var(--accent);width:100%;height:10px;min-width:0}
+.plan-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.plan-grid section {display:flex;flex-direction:column;gap:16px}
+.plan-grid .btn {align-self:flex-start;margin-top:auto}
+.plan-item {border-top:1px solid var(--border);padding-block-start:16px}
+.plan-item label {display:flex;align-items:flex-start;gap:12px;cursor:pointer}
+.plan-item input {width:20px;height:20px;accent-color:var(--accent);flex:none;margin:0}
+.plan-item input:checked+span strong {text-decoration:line-through;color:var(--muted)}
+.plan-item strong {display:block;font-size:15px}
+.plan-item span span,.plan-page p,.plan-history>div+div {font-size:14px;line-height:1.55;color:var(--muted);display:block;margin:6px 0 0}
+.plan-item details {margin:10px 0 0;margin-inline-start:32px;font-size:13px}
+.plan-item summary {cursor:pointer;font-weight:600}
+.plan-history>div+div {display:grid;grid-template-columns:minmax(100px,1fr) minmax(45px,3fr) auto;gap:14px;align-items:center;margin-top:14px}
+@media(max-width:760px) {
+  .plan-grid {grid-template-columns:minmax(0,1fr)}
+  .plan-page .panel {padding:16px}
+  .plan-grid .btn,.plan-count {width:100%;max-width:none}
+  .plan-history>div+div {font-size:12px;gap:7px}
+}
+

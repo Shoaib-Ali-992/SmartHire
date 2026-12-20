@@ -11,6 +11,7 @@ import ai_providers as P
 from db import write
 from storage import file_key
 import identity
+import workspace_ai as shared
 
 LANGUAGES = ("English", "Urdu", "Hindi", "Arabic", "Spanish", "French")
 INSTRUCTION = """Review this resume for the requested target. Return only a JSON object with
@@ -90,13 +91,16 @@ def schedule(c, app, user, rid, body):
     from server import ApiError
     if not body.get("autoRevision"):
         return
-    row = ai.current(c, user)
-    if (not ai.enabled(app) or not row or row["revision"] != body["autoRevision"]
+    workspace = str(body["autoRevision"]).startswith("org-")
+    row = shared.choice(c,app) if workspace else ai.current(c,user) if ai.enabled(app) else None
+    if (not row or row["revision"] != body["autoRevision"]
             or body.get("autoConsent") != "yes" or user["role"] != "applicant"):
         raise ApiError("Confirm your current API key and consent before requesting a review.", 409)
     language = body.get("autoLanguage", "English")
     if language not in LANGUAGES or body.get("question") or R.pending(c, rid):
         raise ApiError("Choose one review method and a supported language.")
+    if c.execute("SELECT 1 FROM review_reports WHERE review_id=?", (rid,)).fetchone():
+        return
     old = c.execute("SELECT * FROM review_jobs WHERE review_id=?", (rid,)).fetchone()
     if old and old["status"] in ("Running", "Queued", "Retrying", "Ready"):
         if row["revision"] == old["revision"] and old["language"] == language:
@@ -106,7 +110,7 @@ def schedule(c, app, user, rid, body):
         VALUES(?,?,?,?,'Queued',?) ON CONFLICT(review_id) DO UPDATE SET
         sid=excluded.sid,revision=excluded.revision,language=excluded.language,status='Queued',
         updated=excluded.updated,attempts=0,wait_until=0,result_id=NULL""",
-        (rid, row["sid"], row["revision"], language, int(time.time())))
+        (rid, ai.binding(), row["revision"], language, int(time.time())))
 
 
 def validated(text, resume):
@@ -144,7 +148,8 @@ def validated(text, resume):
 
 def eligible(c, task, now):
     sid, rev = task["sid"], task["revision"]
-    row = c.execute("""SELECT p.*,s.user_id FROM personal_ai p JOIN login_sessions s ON p.sid=s.digest
+    row = shared.eligible(c,sid,rev,now) if rev.startswith("org-") else c.execute(
+       """SELECT p.*,s.user_id FROM personal_ai p JOIN login_sessions s ON p.sid=s.digest
        WHERE p.sid=? AND p.revision=? AND s.expires>?""", (sid,rev,now)).fetchone()
     if not row:
         raise R.Refused()
@@ -180,21 +185,23 @@ def process(c):
         if row["busy_until"] > now:
             change(c, task, "Queued", 5)
             return False
-        if os.getenv("SH_PERSONAL_AI") != "1" or file_key() is None:
+        workspace = row["revision"].startswith("org-")
+        if (not workspace and os.getenv("SH_PERSONAL_AI") != "1") or file_key() is None:
             change(c, task, "Unavailable")
             return True
-        meter = reserve(c, user["id"], row)
+        meter = (shared.reserve if workspace else reserve)(c, user["id"], row)
         if not meter:
             change(c, task, "Limit reached")
             return True
         change(c, task, "Running")
         lease = now + 150
-        c.execute("UPDATE personal_ai SET busy_until=? WHERE sid=?", (lease,row["sid"]))
+        if not workspace:
+            c.execute("UPDATE personal_ai SET busy_until=? WHERE sid=?", (lease,row["sid"]))
         c.execute("UPDATE review_jobs SET attempts=attempts+1 WHERE review_id=?", (task["review_id"],))
     answer, fields, status, delay = None, None, "Check provider", 0
     try:
         secret = bytes(row["secret"])
-        key = file_key().decrypt(secret[:12], secret[12:], ai.aad(row)).decode()
+        key = shared.decrypt(row) if workspace else file_key().decrypt(secret[:12], secret[12:], ai.aad(row)).decode()
         data, name = ai.record(c, user, "resume", review["id"], review["revision"], True)
         data.pop("previous", None)
         data["resume"] = data["resume"][:16000]
@@ -208,7 +215,7 @@ def process(c):
         status = "Unverified response"
         fields = validated(answer, data["resume"])
     except P.ProviderError as err:
-        if "HTTP 429" in str(err) and task["attempts"] == 0 and getattr(err, "cooldown", 120) <= 180:
+        if not workspace and "HTTP 429" in str(err) and task["attempts"] == 0 and getattr(err, "cooldown", 120) <= 180:
             status, delay = "Retrying", getattr(err, "cooldown", 120)
     except R.Refused:
         status = "Cancelled"
@@ -216,7 +223,7 @@ def process(c):
         # Never log request bodies, credentials, or provider responses.
         pass
     with write(c):
-        finish(c, meter, row, answer)
+        (shared.finish if workspace else finish)(c, meter, row, answer)
         c.execute("UPDATE personal_ai SET busy_until=0 WHERE sid=? AND revision=? AND busy_until=?",
                   (row["sid"], row["revision"], lease))
         try:
@@ -226,9 +233,11 @@ def process(c):
                 return True
             if fields:
                 ref = R.private(c, user["id"])
-                result = R.store_result(c, ref, row["provider"], "personal", "Full review",
+                result = R.store_result(c, ref, row["provider"], "workspace" if workspace else "personal", "Full review",
                                         dict(fields, model=row["model"], target=json.loads(review["target"])["title"]),
                                         review["id"])
+                c.execute("INSERT INTO review_reports VALUES(?,?) ON CONFLICT(review_id) DO NOTHING",
+                          (review["id"],result["result_id"]))
                 change(c, task, "Ready", result=result["result_id"])
             else:
                 change(c, task, status, delay)
