@@ -220,3 +220,24 @@ class PersonalAI(unittest.TestCase):
         with patch.object(AI.P,"request_json",return_value={"data":[{"id":"text-"+str(i)} for i in range(505)]}):
             self.assertEqual(len(AI.models("openrouter",self.key)),505)
 
+
+    def test_partial_answers_are_not_presented_as_finished(self):
+        docs = {
+            "openai": {"status":"incomplete", "output":[{"type":"message", "content":[{"type":"output_text","text":"partial"}]}]},
+            "gemini": {"candidates":[{"finishReason":"MAX_TOKENS", "content":{"parts":[{"text":"partial"}]}}]},
+            "anthropic": {"stop_reason":"max_tokens", "content":[{"type":"text","text":"partial"}]},
+            "groq": {"choices":[{"finish_reason":"length","message":{"content":"partial"}}]},
+            "together": {"choices":[{"message":{"content":"x"*24001}}]},
+        }
+        for provider, response in docs.items():
+            with self.subTest(provider=provider), patch.object(AI.P,"request_json",return_value=response) as http:
+                with self.assertRaisesRegex(AI.P.ProviderError,"Incomplete"):
+                    AI.generate(provider,"example",self.key,"test")
+                http.assert_called_once()
+        self.setup_key()
+        with patch.object(AI.P,"request_json",return_value=docs["openai"]):
+            result=self.send()
+            self.assertEqual(result.status_code,502)
+            self.assertIn("stopped before finishing",result.json["error"])
+            self.assertNotIn("partial", self.uid.get(self.report).text)
+

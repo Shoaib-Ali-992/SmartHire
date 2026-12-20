@@ -134,13 +134,13 @@ def validated(text, resume):
         before, after, why = [check(change[k]) for k in ("before", "after", "why")]
         if " ".join(before.split()) not in " ".join(resume.split()):
             raise ValueError()
-        edits.append(f"**Before:** {before}\n**After:** {after}\n{why}")
+        edits.append(f"**Before:** {before}\n**After:** {after}\n**Why:** {why}")
     gaps = [check(g, 300) for g in items("gaps", 0, 12)]
     questions = []
     for pair in items("practice", 1, 6):
         q, a, f = [check(pair[k]) for k in ("question", "outline", "follow_up")]
         questions.append(f"Q> {q}\nA> {a}\nFollow-up: {f}")
-    return dict(resume_summary=summary + "\n\n### Edits\n" + "\n\n".join(edits) +
+    return dict(resume_summary="### Summary\n" + summary + "\n\n### Edits\n" + "\n\n".join(edits) +
                 ("\n\n### Evidence to add\n- " + "\n- ".join(gaps) if gaps else "") +
                 "\n\n### Interview practice\n" + "\n\n".join(questions),
                 interview_questions=[p["question"] for p in data["practice"]])
@@ -215,6 +215,8 @@ def process(c):
         status = "Unverified response"
         fields = validated(answer, data["resume"])
     except P.ProviderError as err:
+        if "Incomplete model response" in str(err):
+            status = "Incomplete response"
         if not workspace and "HTTP 429" in str(err) and task["attempts"] == 0 and getattr(err, "cooldown", 120) <= 180:
             status, delay = "Retrying", getattr(err, "cooldown", 120)
     except R.Refused:

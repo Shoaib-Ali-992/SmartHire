@@ -71,9 +71,48 @@ toolHandlers['coach-practice'] = (key) => {
   const questions = JSON.parse(key);
   if (questions.length) startPractice(state.savedResume?.review?.target.title || 'Interview', questions, true);
 };
+function feedbackActions() {
+  return tool('Print / Save PDF','coach-print','printer')+
+    tool('Download text','coach-download','download')+
+    tool('Copy report','coach-copy','copy','text-button');
+}
+function feedbackSource(btn) {
+  return btn.closest('.rc-answer') || btn.closest('.ai-record')?.querySelector('.ai-fields') ||
+    btn.closest('.dialog-main')?.querySelector('.ai-text');
+}
 toolHandlers['coach-download'] = (_, btn) => {
-  saveText(feedbackView.text(btn.closest('.rc-answer')), 'smarthire-review');
+  saveText(feedbackView.text(feedbackSource(btn)), 'smarthire-review');
 };
+toolHandlers['coach-copy'] = async (_,btn) => {
+  await navigator.clipboard.writeText(feedbackView.text(feedbackSource(btn)));
+  notify('Report copied.');
+};
+toolHandlers['coach-print'] = (_,btn) => {
+  const source=feedbackSource(btn);
+  if (!source || document.getElementById('print-report')) return;
+  const report=document.createElement('article');
+  report.id='print-report';
+  report.className='fb-print';
+  const title=document.createElement('h1');
+  title.textContent='SmartHire · '+(source.closest('.ai-record')?.querySelector('summary span')?.textContent || 'Review');
+  report.append(title);
+  for(const child of source.children){
+    if(child.matches('summary')){
+      const heading=document.createElement('h2');
+      heading.textContent=child.querySelector('strong')?.textContent||'';
+      report.append(heading);
+      const sub=document.createElement('small');
+      sub.textContent=child.querySelector('small')?.textContent||'';
+      report.append(sub);
+    }else if(!child.matches('.sh-actions,button,form')){
+      report.append(child.cloneNode(true));
+    }
+  }
+  report.querySelectorAll('button,form,.sh-actions').forEach(x=>x.remove());
+  document.body.append(report);
+  try { window.print(); } finally { report.remove(); }
+};
+
 toolHandlers['coach-answer'] = () => {
   const round = practiceSession?.rounds.at(-1);
   if (!round) return;

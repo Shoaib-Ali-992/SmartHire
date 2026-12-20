@@ -145,7 +145,7 @@ def setup(app, db, require, account, limit, require_demo):
         return {
             'Worker heartbeat': 'Fresh' if beat and time.time()-beat['updated']<180 else 'Check worker',
             'Queued API reports': rows("SELECT COUNT(*) AS n FROM review_jobs WHERE status IN ('Queued','Retrying','Running')")[0]['n'],
-            'API reports needing attention': rows("SELECT COUNT(*) AS n FROM review_jobs WHERE status IN ('Limit reached','Unverified response','Check provider','Unavailable')")[0]['n'],
+            'API reports needing attention': rows("SELECT COUNT(*) AS n FROM review_jobs WHERE status IN ('Limit reached','Unverified response','Check provider','Unavailable','Incomplete response')")[0]['n'],
             'Email verification': 'Configured' if app.config['MAIL_ENABLED'] else 'Not configured',
             'Daily backup destination': 'Configured' if os.getenv('SH_BACKUP_DIR') else 'Not configured',
             'Database': 'PostgreSQL' if str(app.config['DATABASE']).startswith(('postgres://','postgresql://')) else 'SQLite',

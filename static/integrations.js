@@ -189,7 +189,7 @@ function aiRecord(r, data) {
       ([field, v]) =>
         `<div><h3>${e((field[0].toUpperCase() + field.slice(1)).replaceAll('_', ' '))}</h3>${
           Array.isArray(v)
-            ? `<ol>${v.map((x) => `<li dir="auto">${feedbackView.inline(x)}</li>`).join('')}</ol>`
+            ? feedbackView.formattedList(v,field==='interview_questions')
             : `<div data-field="${e(field)}">${feedbackView.render(v)}</div>`
         }</div>`,
     )
@@ -212,7 +212,7 @@ function aiRecord(r, data) {
     <summary><span>${e(r.category)} · ${e(title)}</span> <span class="ai-pill ${r.review_status === 'Reviewed' ? 'verified' : ''}">${e(r.review_status)}</span></summary>
     <div><p>${e(r.title || 'General review')} · ${e(data.providers[r.provider] || 'Local rules')} · ${dateLabel(r.generated, true)}</p>
     <small>Version ${e(String(r.resume_version).slice(0, 8))}${r.reviewed_at ? ' · Updated ' + dateLabel(r.reviewed_at, true) : ''}</small></div>
-    <div class="sh-stack">${fields}${actions}</div></details>`;
+    <div class="sh-stack"><div class="ai-fields">${fields}</div>${data.blind?'':actionRow(feedbackActions())}${actions}</div></details>`;
 }
 
 function aiWorkPage(d) {

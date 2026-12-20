@@ -294,7 +294,7 @@ formHandlers['pa-preview'] = async (data,revision,form) => {
   const questions = feedbackView.questions(result.answer, result.questions);
   const practice = form.practiceTitle && questions.length;
   box('AI feedback','Check the details before using this answer.',
-    '<div class="ai-text" dir="auto">' + feedbackView.render(result.answer) + '</div>' +
+    '<div class="ai-text" dir="auto">' + feedbackView.render(result.answer) + '</div>' + actionRow(feedbackActions()) +
     (practice ? tool('Practice these questions','pa-start','mic','btn primary') : ''));
   if (practice) dialog.querySelector('[data-tool=pa-start]').practice = {title:form.practiceTitle,questions};
 };

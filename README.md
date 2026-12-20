@@ -1,5 +1,7 @@
 # SmartHire
 
+[Release audit and commercial launch checks](RELEASE_AUDIT.md)
+
 [اردو میں مکمل سیٹ اپ](START-UR.md)
 
 SmartHire is a hiring workspace for small teams. Recruiters post roles, review ranked applications, access resumes submitted to their own jobs, shortlist candidates, and prepare interviews. Applicants can browse jobs, submit PDF or DOCX resumes, view role-specific feedback, and track or withdraw an application.

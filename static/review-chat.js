@@ -97,7 +97,7 @@ function reviewAnswer(item, first, applicant, config) {
     const value = fields[key];
     if (!value || (Array.isArray(value) && !value.length)) return '';
     return `<div class="rc-section" ${key === 'interview_questions' ? 'data-interview' : ''}>${key === 'resume_summary' ? '' : `<h3>${label}</h3>`}
-      ${Array.isArray(value) ? `<ol>${value.map(v => `<li dir="auto">${feedbackView.inline(v)}</li>`).join('')}</ol>` :
+      ${Array.isArray(value) ? feedbackView.formattedList(value,key==='interview_questions') :
         feedbackView.render(value)}</div>`;
   }).join('');
   return `<details class="rc-answer" data-reply="${e(item.id)}" ${first ? 'open' : ''}>
@@ -106,7 +106,7 @@ function reviewAnswer(item, first, applicant, config) {
     ${content}
     <div class="sh-actions coach-actions">
       ${applicant && practice.length ? tool('Practice these questions','coach-practice','mic','btn primary',JSON.stringify(practice)) : ''}
-      ${tool('Download feedback','coach-download','download')}
+      ${feedbackActions()}
     </div>
   </details>`;
 }

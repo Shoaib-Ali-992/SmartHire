@@ -146,6 +146,6 @@ toolHandlers['download-plan']=()=>{
   const c=currentPrivateCandidate();
   const lines=planItems(c).map(([key,title,body,hint])=>
      [(c.completedSteps?.includes(key)?'[x] ':'[ ] ')+title,body,hint].filter(Boolean).join('\n'));
-  saveText([c.jobTitle,...lines].join('\n\n'),'smarthire-action-plan.txt');
+  saveText([c.jobTitle,...lines].join('\n\n'),'smarthire-action-plan');
 };
 

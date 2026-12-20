@@ -61,7 +61,36 @@ def check(browser, base, fixture):
         assert review_jobs.process(c)
         mock.assert_called_once()
     find(".pipeline [data-key=coach]").click(timeout=18000)
-    assert "Built Flask services" in find(".rc-answer").first.inner_text()
+    selected = find(".rc-answer").first
+    assert "Built Flask services" in selected.inner_text()
+    assert selected.locator(".fb-edit").count() == 3
+    assert selected.locator(".fb-text h4").count() >= 3
+    assert selected.locator(".fb-question").count() == 1
+    with page.expect_download() as text_file:
+        selected.locator("[data-tool=coach-download]").click()
+    text = text_file.value.path().read_text()
+    assert "Built Flask services" in text and "###" not in text and "**" not in text
+    page.evaluate("""() => {
+        const privateNote = document.createElement('p');
+        privateNote.textContent='Outside this report';
+        document.getElementById('app').append(privateNote);
+        window.print = () => {
+            window.printCopy = document.getElementById('print-report').cloneNode(true);
+        };
+    }""")
+    selected.locator("[data-tool=coach-print]").click()
+    assert not find("#print-report").count()
+    page.evaluate("() => { document.body.append(window.printCopy); }")
+    page.emulate_media(media="print")
+    assert find("#print-report .fb-after").is_visible()
+    assert not find("#print-report button").count()
+    assert not page.get_by_text("Outside this report").is_visible()
+    assert not find("#app").is_visible()
+    assert "isolated-stub-only" not in find("#print-report").inner_text()
+    if os.getenv("PREVIEW_DIR"):
+        page.pdf(path=os.path.join(os.environ["PREVIEW_DIR"],"feedback.pdf"),format="A4")
+    page.emulate_media(media="screen")
+    page.evaluate("() => window.printCopy.remove()")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     find('.result-tabs [data-key=plan]').click()
     find('[data-plan-step=gap]').check()

@@ -70,6 +70,7 @@ function autoProgress(status) {
     <div><strong>${icon(done?'check-circle':'stars')} API review · ${e(status)}</strong>
     <p>${done?'Your edits and interview guide are saved with this review.':pending?
       'Your checklist is ready. Your API report will appear here automatically.':
+      status==='Incomplete response'?'The provider stopped early. Your checklist remains available. Try asking for one section at a time.':
       'Your checklist is available. If you used a workspace report, ask your administrator to check usage and provider access.'}</p></div>
     ${done?tool('Open report','result-section','arrow-right','btn primary','coach'):pending?'<span class="waiting-dot"></span>':'<a href="#api-key" class="btn secondary">API settings</a>'}
   </div>`;
