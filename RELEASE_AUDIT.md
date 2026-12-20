@@ -21,8 +21,16 @@ This review covers the 15 original functional requirements, the current applican
 | 11 | Applicant emails | Configuration required | Verify receipt, shortlist, rejection and password recovery through a real test inbox. Check duplicate prevention, expiry, bounce and delivery failures. |
 | 12 | Daily recruiter digest | Configuration required | The worker schedules a UTC digest. Validate the time window across a restart and a day boundary. An idle or sleeping worker cannot guarantee timely delivery. |
 | 13 | Recruiter exports | Implemented | Candidate CSV and PDF are separate from individual feedback exports. Check filtered rows, long names, right-to-left labels and pagination with representative data. |
-| 14 | Dashboard statistics | Implemented | Application activity, counts per role, average match and common skills are present. Add accessible tabular alternatives to canvas charts and definitions of denominators. |
+| 14 | Dashboard statistics | Implemented | Activity is available as a chart and a date table. The average shows scored and total counts. Stage buttons and table rows open matching candidate lists. |
 | 15 | Validation, retries and failure handling | Partial | File checks and usage limits are present. Personal automatic reviews may retry one short rate limit. Workspace requests avoid automatic retry. The checklist remains available. Cross-provider transfer needs an approved route and permission. |
+
+## Dashboard checks
+
+- After signing in as an applicant, open **Home**. A new account has an upload action. A completed private review shows the writing score, separate from any job match. Open **Action plan**, mark a task and return home. Replacing the review resets this count. Opening Home does not trigger a model request.
+- Check a saved job, a submitted application and an upcoming interview. Only future scheduled interviews count. Interview times use the device time zone. Closing dates use UTC. The job list omits roles already applied to, while the open count includes all roles shown in Browse jobs.
+- Sign in as the recruiter and select a pipeline stage. The candidate filters show the corresponding status or interview stage. The bars use all applications as the denominator. Shortlist status can overlap with a meeting or offer. The average match uses only applications with numeric match scores.
+- Expand **View date breakdown**. The 7, 14 and 28 day windows include today and group applications into seven UTC ranges. Select **View** to inspect the matching candidates using the same inclusive UTC dates. Check that the selected range count matches the table before changing the filters.
+- Check each role in English and Urdu, light and dark modes, at phone and desktop widths. Existing links to jobs, applications and private reviews remain available. No data migration is required.
 
 ## Feedback defects addressed in this release
 

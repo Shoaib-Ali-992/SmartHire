@@ -123,6 +123,10 @@ document.addEventListener('change', async ({target})=>{
     const saved=await post('/me/reviews/'+candidate.id+'/progress',{step:target.dataset.planStep,done:target.checked});
     if(request!==privateResult)return;
     request.detail.completedSteps=saved.completedSteps;
+    if(state.savedResume?.review?.id===candidate.id) {
+      state.savedResume.review.completed=saved.completedSteps.length;
+      if(currentPage()[0]==='home') render();
+    }
     const current=$sh('.plan-page');
     if(!current)return;
     current.querySelectorAll('[data-plan-step]').forEach(x=>x.checked=saved.completedSteps.includes(x.dataset.planStep));

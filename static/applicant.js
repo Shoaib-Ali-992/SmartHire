@@ -378,6 +378,17 @@ function reviewFileInfo(saved) {
   </section>`;
 }
 
+function loadPrivateReview(review) {
+  const request = privateResult = { id: review.id };
+  api('/me/reviews/' + review.id).then(result => {
+    request.detail = result;
+  }).catch(error => {
+    request.error = error.message;
+  }).finally(() => {
+    if (role === 'applicant' && currentPage()[0] === 'resume' && privateResult === request) render();
+  });
+}
+
 function myResumePage() {
   const saved = demo ? demoReview : state.savedResume;
   const review = saved?.review;
@@ -404,16 +415,7 @@ function myResumePage() {
   if (review.processing !== 'Ready') return heading + file + `<section class="panel coach-loading" role="status">
     ${square('stars','purple')}<div><h2>Reviewing your resume</h2><p>Checking your examples and preparing interview questions. This page updates automatically.</p></div>
   </section>`;
-  if (privateResult?.id !== review.id) {
-    const request = privateResult = { id: review.id };
-    api('/me/reviews/' + review.id).then(result => {
-      request.detail = result;
-    }).catch(error => {
-      request.error = error.message;
-    }).finally(() => {
-      if (role === 'applicant' && currentPage()[0] === 'resume' && privateResult === request) render();
-    });
-  }
+  if (privateResult?.id !== review.id) loadPrivateReview(review);
   if (!privateResult.detail) return heading + file + `<div class="panel coach-loading" role="status">${privateResult.error ?
     escapeHtml(privateResult.error) + button('Retry', 'retry-private') : 'Opening your review…'}</div>`;
   const candidate = currentPrivateCandidate();

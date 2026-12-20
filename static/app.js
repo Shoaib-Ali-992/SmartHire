@@ -233,7 +233,7 @@ async function startWorkspace() {
     const previous = JSON.stringify(state);
     try {
       await refreshWorkspace();
-      if (previous === JSON.stringify(state)) return;
+      if (previous === JSON.stringify(state) && !dashboardExpired()) return;
       if(state.hub.events?.[0]?.occurred && previous && !previous.includes(state.hub.events[0].occurred)){
         notify(state.hub.events[0].label);
         if(!document.querySelector('[data-action=activity] b'))document.querySelector('[data-action=activity]')?.insertAdjacentHTML('beforeend','<b class="dot"></b>');
@@ -328,13 +328,14 @@ const recruiterNav = [
   ['compare','Compare resumes','layout-split'],['team','Hiring team','person-plus'],['ai-work','AI workspace','cpu'],['settings','Settings','gear'],
 ];
 const applicantNav = [
+  ['home', 'Home', 'house-door'],
   ['browse', 'Browse jobs', 'search'],
   ['applications', 'My applications', 'file-earmark-text'],
   ['resume', 'My resume', 'file-earmark-person'],
   ['builder','Resume builder','pencil-square'],['career','Career plan','stars'],['mock','Mock interview','mic'],
   ['saved','Saved jobs','bookmark'],['ai-work','AI workspace','cpu'],['settings','Settings','gear'],
 ];
-const filters = { name: '', job: '', status: '', score: '', skill: '', experience: '', from: '', to: '' };
+const filters = { name: '', job: '', status: '', stage: '', score: '', skill: '', experience: '', from: '', to: '' };
 let jobView = 'current';
 
 let state = { jobs: [], candidates: [] };
@@ -375,7 +376,6 @@ function escapeHtml(value = '') {
 
 const icon = name => `<i class="bi bi-${name}" aria-hidden="true"></i>`;
 const initials = name => name.trim().split(/\s+/).slice(0, 2).map(word => word[0] || '').join('').toUpperCase();
-const shortDate = value => new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 function dateLabel(value, withTime = false) {
   const date = new Date(value);
   if (!value || Number.isNaN(date.getTime())) return '—';
@@ -442,6 +442,7 @@ function go(page) {
 function render() {
   if (!role || leaving || (!demo && (!sessionInfo.user?.verified || role !== sessionInfo.user.role))) return;
   const [page, title] = currentPage();
+  if (page === 'home' || page === 'overview') dashboardRenderedAt = Date.now();
   if (page !== 'application' && location.hash !== '#' + page) {
     history.replaceState(null, '', location.pathname + location.search + '#' + page);
   }
@@ -468,7 +469,7 @@ function render() {
     `<a href="#${id}" ${page===id?'aria-current="page"':''}>${label}</a>`).join('')}</nav>` : '';
   const roleName = role==='admin'?'Administrator':role === 'recruiter' ? 'Recruiter' : 'Applicant';
   const renderedPages = {
-    ...suitePages, overview, jobs: () => jobsPage(false), candidates: candidatesPage, interviews, browse: () => jobsPage(true),
+    ...suitePages, home: applicantHome, overview, jobs: () => jobsPage(false), candidates: candidatesPage, interviews, browse: () => jobsPage(true),
     applications: applicantCards, application: applicantReviewPage, resume: myResumePage,
   };
   document.title = title + ' | SmartHire';
@@ -476,7 +477,7 @@ function render() {
     <aside class="sidebar">
       <a class="brand" href="#${currentNav()[0][0]}"><img src="/static/assets/favicon.png" alt="">SmartHire</a>
       <p class="nav-label">${roleName} workspace</p>
-      <nav class="nav-group" aria-label="Workspace">${nav}${navItems(secondary)}</nav>
+      <nav class="nav-group" aria-label="Workspace">${role==='applicant' ? navItems(applicantNav.slice(0,1)) : ''}${nav}${navItems(secondary)}</nav>
       <div class="side-footer">
         ${role === 'applicant' ? navItems([['settings','Settings','gear']]) : ''}
         <button type="button" class="role-button" data-action="account">
@@ -489,6 +490,7 @@ function render() {
     <div class="shell">
       <header class="topbar">
         <button type="button" class="icon-button sh-menu" data-tool="navigation" aria-label="All workspace pages">${icon('list')}</button>
+        ${role==='applicant' ? `<a class="icon-button home-link" href="#home" aria-label="Home" ${page==='home'?'aria-current="page"':''}>${icon('house-door')}</a>` : ''}
         <div class="breadcrumb"><span>${roleName} workspace</span>${icon('chevron-right')}<strong>${title}</strong></div>
         <div class="top-actions">
           ${demo ? '' : `<a class="key-access" href="#api-key" ${page==='api-key'?'aria-current="page"':''}>${icon('key')} API Key <span data-key-state></span></a>`}
@@ -526,13 +528,11 @@ function overview() {
   const average = scored.length ? Math.round(scored.reduce((total, candidate) => total + candidate.score, 0) / scored.length) : null;
   const metrics = [
     ['Open roles', open, 'briefcase', 'purple', 'Across the workspace'],
-    ['Applications', candidates.length, 'people', 'blue', `<strong>${pending} awaiting review</strong>`],
-    ['Average match', average === null ? '—' : average + '%', 'stars', 'orange', 'Across scored applications'],
+    ['Applications', candidates.length, 'people', 'blue', `<strong>${pending} <span>awaiting review</span></strong>`],
+    ['Average match', average === null ? '—' : average + '%', 'stars', 'orange', `${scored.length} / ${candidates.length} <span>applications scored</span>`],
     ['Shortlisted', shortlisted, 'person-check', 'mint', 'Ready for interview prep'],
   ];
-  const nextMeeting = candidates.map(candidate => ({candidate, meeting:state.hub.meetings?.[candidate.id]}))
-    .filter(({meeting}) => meeting?.stage === 'Interview scheduled' && Date.parse(meeting.start_at) >= Date.now())
-    .sort((a,b) => Date.parse(a.meeting.start_at) - Date.parse(b.meeting.start_at))[0];
+  const nextMeeting = upcomingInterviews(candidates)[0];
   const metricHtml = metrics.map(([label, value, name, tone, note]) => `
     <section class="metric">
       <div class="metric-top">${square(name, tone)}<span>${label}</span></div>
@@ -547,10 +547,10 @@ function overview() {
     <section class="hero">
       <div class="hero-copy">
         <span class="hero-label">${icon('lightning-charge')} Application review</span>
-        <h2>${pending ? `${pending} ${pending === 1 ? 'application' : 'applications'} to review` : 'You’re all caught up'}</h2>
+        <h2>${pending ? `${pending} <span>${pending === 1 ? 'application to review' : 'applications to review'}</span>` : 'You’re all caught up'}</h2>
         <p>Review match details and decide who moves to the next stage.</p>
         <div class="hero-actions">
-          <a class="btn" href="#candidates" data-action="review-queue">Review candidates ${icon('arrow-right')}</a>
+          <a class="btn" href="#candidates" data-action="${pending ? 'review-queue' : 'pipeline-filter'}">${pending ? 'Review candidates' : 'View all candidates'} ${icon('arrow-right')}</a>
         </div>
       </div>
       <div class="hero-art" aria-hidden="true">
@@ -567,8 +567,12 @@ function overview() {
     ${pipelineSummary(candidates)}
     <div class="chart-grid">
       <section class="panel">
-        ${panelHead('Application activity', 'New applications across all roles', period)}
+        ${panelHead('Application activity', 'New applications across all roles (UTC)', period)}
         <div class="chart-body"><canvas id="activity-chart" role="img" aria-label="Application activity"></canvas></div>
+        <details class="activity-data">
+          <summary><span>View date breakdown</span> · <strong></strong> <span>total</span></summary>
+          <table><thead><tr><th scope="col">Dates (UTC)</th><th scope="col">Count</th><th scope="col">Candidates</th></tr></thead><tbody></tbody></table>
+        </details>
       </section>
       <section class="panel">
         ${panelHead('Top candidate skills', 'Most common matches across applications')}
@@ -612,6 +616,8 @@ function skillsChart(candidates) {
 function drawChart() {
   const canvas = document.querySelector('#activity-chart');
   if (!canvas) return;
+  const buckets = activityBuckets();
+  updateActivityTable(buckets);
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   if (!width || !height) return;
@@ -619,22 +625,13 @@ function drawChart() {
   canvas.width = width * scale;
   canvas.height = height * scale;
   const context = canvas.getContext('2d');
+  if (!context) return;
   context.scale(scale, scale);
-  const end = new Date();
-  end.setHours(23, 59, 59, 999);
-  const endMs = end.getTime();
-  const step = chartPeriod === 7 ? 1 : chartPeriod / 7;
-  const buckets = Array.from({ length: 7 }, (_, index) => {
-    const last = endMs - (6 - index) * step * DAY;
-    const first = last - step * DAY;
-    const value = state.candidates.filter(candidate => {
-      const applied = Date.parse(candidate.applied);
-      return applied > first && applied <= last;
-    }).length;
-    return { value, label: shortDate(new Date(last)) };
-  });
+  context.direction = 'ltr';
+  context.textAlign = 'left';
   const tick = Math.max(1, Math.ceil(Math.max(...buckets.map(bucket => bucket.value)) / 3));
-  const left = 22;
+  context.font = '10px Inter, Arial';
+  const left = Math.max(22,context.measureText(String(3 * tick)).width + 7);
   const right = width - 15;
   const top = 15;
   const bottom = height - 23;
@@ -642,7 +639,6 @@ function drawChart() {
     x: left + index * (right - left) / 6,
     y: bottom - value / (tick * 3) * (bottom - top),
   }));
-  context.font = '10px Inter, Arial';
   context.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--muted');
   for (let index = 0; index <= 3; index++) {
     const y = bottom - (bottom - top) * index / 3;
@@ -684,12 +680,12 @@ function drawChart() {
     context.fill();
     if (width >= 360 || index % 2 === 0) {
       const label = buckets[index].label;
-      const labelX = Math.min(width - context.measureText(label).width, x - 12);
+      const labelX = Math.max(0, Math.min(width - context.measureText(label).width, x - 12));
       context.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--muted');
       context.fillText(label, labelX, height - 6);
     }
   });
-  canvas.setAttribute('aria-label', buckets.map(({ label, value }) => `Through ${label}: ${value} applications`).join('. '));
+  canvas.setAttribute('aria-label', buckets.map(({from,to,value}) => `${from} to ${to} UTC, ${value} applications`).join('. '));
 }
 
 function candidateTable(candidates, showExperience) {
@@ -718,6 +714,7 @@ function visibleCandidates() {
     norm(candidate.name + ' ' + (getJob(candidate.jobId)?.title || '')).includes(norm(filters.name)) &&
     (!filters.job || candidate.jobId === filters.job) &&
     (!filters.status || candidate.status === filters.status) &&
+    (!filters.stage || state.hub.meetings?.[candidate.id]?.stage === filters.stage) &&
     (!filters.score || (candidate.score !== null && candidate.score >= Number(filters.score))) &&
     (!filters.skill || candidate.skills.some(skill => norm(skill).includes(norm(filters.skill)))) &&
     (!filters.experience || (candidate.experience !== null && candidate.experience >= Number(filters.experience))) &&
@@ -727,7 +724,7 @@ function visibleCandidates() {
 }
 
 function extraFilterCount() {
-  return ['skill','score','experience','from','to'].filter(key => filters[key] !== '').length;
+  return ['skill','score','experience','from','to','stage'].filter(key => filters[key] !== '').length;
 }
 
 function candidatesPage() {
@@ -739,7 +736,8 @@ function candidatesPage() {
       <label>Status<select data-filter="status">${option('', 'All statuses', filters.status)}${statuses.map(status => option(status, status, filters.status)).join('')}</select></label>
       <details class="extra-filters" ${extraFilterCount() ? 'open' : ''}>
       <summary>More filters <span data-extra-count>${extraFilterCount() || ''}</span></summary>
-      <div><label>Minimum score<input data-filter="score" type="number" min="0" max="100" placeholder="0–100" value="${escapeHtml(filters.score)}"></label>
+      <div><label>Hiring stage<select data-filter="stage">${option('', 'All stages', filters.stage)}${hiringStages.map(value => option(value,value,filters.stage)).join('')}</select></label>
+      <label>Minimum score<input data-filter="score" type="number" min="0" max="100" placeholder="0–100" value="${escapeHtml(filters.score)}"></label>
       <label>Matched skill<input data-filter="skill" type="search" placeholder="e.g. Python" value="${escapeHtml(filters.skill)}"></label>
       <label>Minimum experience<input data-filter="experience" type="number" min="0" max="70" placeholder="Years" value="${escapeHtml(filters.experience)}"></label>
       <label>Applied from (UTC)<input data-filter="from" type="date" value="${escapeHtml(filters.from)}"></label>
@@ -1352,6 +1350,25 @@ const actions = {
   csv: () => exportCandidates('csv'),
   pdf: () => exportCandidates('pdf'),
   'clear-filters': () => { clearFilters(); render(); },
+  'home-review': section => {
+    const review = (demo ? demoReview : state.savedResume)?.review;
+    privatePractice = false;
+    go('resume');
+    if (review?.processing === 'Ready') {
+      // Start a single load when needed, then select the intended tab before rendering.
+      if (privateResult?.id !== review.id) loadPrivateReview(review);
+      privateResult.section = section;
+    }
+  },
+  'pipeline-filter': filterPipeline,
+  'activity-range': range => {
+    const row = activityBuckets().find(b => b.from + '/' + b.to === range);
+    if (!row) { drawChart(); return; }
+    clearFilters();
+    filters.from = row.from;
+    filters.to = row.to;
+    go('candidates');
+  },
   'review-queue': () => { clearFilters(); filters.status = 'In review'; go('candidates'); },
   'job-candidates': id => { clearFilters(); filters.job = id; go('candidates'); },
   'confirm-delete': id => {
@@ -1377,11 +1394,11 @@ const actions = {
 
 const roleActions = {
   admin:new Set(),
-  applicant: new Set(['reset-review','change-target','retry-private','practice-private','private-breakdown',
+  applicant: new Set(['home-review','reset-review','change-target','retry-private','practice-private','private-breakdown',
     'feedback-private','interview-private','apply', 'sample-resume', 'replace-resume', 'download-practice', 'retry-review',
     'rating-breakdown', 'confirm-withdraw', 'withdraw', 'save-file', 'remove-file', 'delete-file']),
   recruiter: new Set(['open-interview','export-interview','new-job', 'edit-job', 'job-view', 'confirm-archive', 'archive-job', 'restore-job',
-    'csv', 'pdf', 'clear-filters', 'review-queue', 'job-candidates', 'confirm-delete', 'delete-job']),
+    'csv', 'pdf', 'clear-filters', 'activity-range', 'pipeline-filter', 'review-queue', 'job-candidates', 'confirm-delete', 'delete-job']),
 };
 const sharedActions = new Set(['account', 'search', 'activity', 'candidate', 'close']);
 

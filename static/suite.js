@@ -1447,6 +1447,45 @@ toolHandlers.preview = async (_, btn) => {
 
 // Locale entries apply to interface text only. User documents and employer content retain their original language.
 const translations = {
+  'Track open roles, review candidates, and prepare for interviews.': 'دستیاب نوکریاں اور درخواستیں دیکھیں، انٹرویو کی تیاری کریں۔',
+  'Application review': 'درخواست کا جائزہ', 'application to review': 'درخواست کا جائزہ باقی ہے',
+  'applications to review': 'درخواستوں کا جائزہ باقی ہے', 'You’re all caught up': 'تمام درخواستوں کا جائزہ مکمل ہے',
+  'Review match details and decide who moves to the next stage.': 'مہارتوں اور شواہد کا جائزہ لیں اور اگلے مرحلے کا فیصلہ کریں۔',
+  'Review candidates': 'درخواستیں دیکھیں', 'View all candidates': 'تمام امیدوار دیکھیں',
+  'Average match': 'اوسط مطابقت', 'Across the workspace': 'تمام نوکریوں میں',
+  'awaiting review': 'زیرِ جائزہ', 'Ready for interview prep': 'انٹرویو کی تیاری کے لیے منتخب',
+  'Shortlisted now': 'موجودہ فہرست میں منتخب', 'Offers recorded': 'پیشکشیں درج ہوئیں',
+  'Application activity': 'درخواستوں کا رجحان', 'Last 4 weeks': 'پچھلے چار ہفتے',
+  'Last 2 weeks': 'پچھلے دو ہفتے', 'Last 7 days': 'پچھلے سات دن',
+  'Top candidate skills': 'امیدواروں کی نمایاں مہارتیں', 'Most common matches across applications': 'درخواستوں میں سب سے زیادہ ملنے والی مہارتیں',
+  'Recent candidates': 'حالیہ امیدوار', 'Latest applications across your job postings': 'آپ کی نوکریوں پر تازہ درخواستیں',
+  'Applications per role': 'ہر نوکری کے لیے درخواستیں', 'Select a role to open its ranked list.': 'فہرست دیکھنے کے لیے نوکری منتخب کریں۔',
+  'Match score': 'مطابقت', Status: 'حیثیت',
+  Home: 'مرکزی صفحہ', 'Welcome,': 'خوش آمدید،', 'My dashboard': 'میرا ڈیش بورڈ',
+  'Get your first resume review': 'اپنے سی وی کا پہلا جائزہ لیں',
+  'Upload a PDF or DOCX for a writing score, practical edits and interview questions.': 'تحریر کا اسکور، بہتری کی تجاویز اور انٹرویو کے سوالات کے لیے پی ڈی ایف یا ورڈ فائل اپ لوڈ کریں۔',
+  'Review your writing score and see which edits to make next.': 'تحریر کا اسکور اور بہتری کی اگلی تجاویز دیکھیں۔',
+  'View my review': 'جائزہ دیکھیں', 'Check your resume file': 'سی وی کی فائل چیک کریں',
+  'Open the upload details to see what went wrong and replace your file.': 'مسئلہ جاننے کے لیے تفصیل دیکھیں اور فائل تبدیل کریں۔',
+  'Check file': 'فائل چیک کریں', 'Reviewing your resume': 'سی وی کا جائزہ جاری ہے',
+  'Your review will appear here when it’s ready.': 'جائزہ مکمل ہوتے ہی یہاں نظر آئے گا۔',
+  'View progress': 'پیش رفت دیکھیں', 'Your resume is saved': 'آپ کا سی وی محفوظ ہے',
+  'Choose a job or start a general review of your saved file.': 'نوکری منتخب کریں یا محفوظ فائل کا عمومی جائزہ شروع کریں۔',
+  'Review saved resume': 'محفوظ سی وی کا جائزہ لیں', 'Writing score': 'تحریر کا اسکور',
+  'General resume review': 'سی وی کا عمومی جائزہ', 'Open roles': 'دستیاب نوکریاں',
+  'Upcoming interviews': 'آنے والے انٹرویو', Applied: 'درخواست دی', Closes: 'آخری تاریخ',
+  'Interview practice': 'انٹرویو کی مشق', 'Practice your answers': 'جوابات کی مشق کریں',
+  'Rehearse a role-specific question and get feedback on your answer.': 'ملازمت سے متعلق سوال کا جواب دیں اور اس پر رائے لیں۔',
+  'Start practice': 'مشق شروع کریں', 'Recent applications': 'حالیہ درخواستیں', 'View all': 'سب دیکھیں',
+  'Track each application here after you apply.': 'درخواست دینے کے بعد اس کی پیش رفت یہاں دیکھیں۔',
+  'You’ve applied to all current openings.': 'آپ تمام دستیاب نوکریوں کے لیے درخواست دے چکے ہیں۔',
+  'There are no open roles today.': 'آج کوئی نوکری دستیاب نہیں۔', 'Career tools': 'کیرئیر کے وسائل',
+  'applications scored': 'درخواستوں کا اسکور موجود ہے', 'View date breakdown': 'تاریخ وار تفصیل دیکھیں',
+  total: 'کل', 'Dates (UTC)': 'تاریخیں (UTC)', Count: 'تعداد', View: 'دیکھیں',
+  'All stages': 'تمام مراحل', 'Hiring stage': 'بھرتی کا مرحلہ',
+  'New applications across all roles (UTC)': 'تمام نوکریوں پر نئی درخواستیں (UTC)',
+  'Share of all applications · stages may overlap': 'تمام درخواستوں میں حصہ · ایک درخواست کئی مراحل میں شمار ہو سکتی ہے',
+  'Offer letter': 'پیشکش کا خط', 'Interview completed': 'انٹرویو مکمل', 'Interview scheduled': 'انٹرویو طے ہے',
   'Action plan': 'عملی منصوبہ',
   'Private action plan': 'میرا نجی منصوبہ',
   'Improve your resume': 'ریزیومے بہتر بنائیں',
@@ -1759,7 +1798,7 @@ function localize(root) {
   while ((node = walk.nextNode())) {
     if (
       node.parentElement.closest(
-        'pre,textarea,script,style,code,.fb-text,.sh-paper,.job-description,.person,.tag,.sh-record pre,[data-rc-prompt],.rc-panel [dir=auto]',
+        'pre,textarea,script,style,code,[translate=no],.fb-text,.sh-paper,.job-description,.person,.tag,.sh-record pre,[data-rc-prompt],.rc-panel [dir=auto]',
       )
     )
       continue;

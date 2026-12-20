@@ -32,8 +32,40 @@ def inspect_workspace(browser, base, email):
     def navigate(route):
         find(f'.mobile-nav a[href="#{route}"]').click()
 
+    def check_widths():
+        for width in [320, 390, 768, 915, 1366, 390]:
+            page.set_viewport_size({"width":width, "height":844})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (email, width)
+
     if email == "applicant":
-        navigate("resume")
+        assert find(".home-score strong").inner_text().endswith("/100")
+        assert find(".home-stats strong").all_text_contents() == ["1","0","1","0"]
+        assert not find(".pipeline-overview").count()
+        check_widths()
+        find("[data-tool=language]").click()
+        find("[data-tool=theme]").click()
+        check_widths()
+        find("[data-tool=language]").click()
+        find("[data-tool=theme]").click()
+        page.evaluate("""() => {
+            const id = state.candidates[0].id;
+            state.hub.meetings[id] = {stage:'Interview scheduled', start_at: new Date(Date.now()+600000).toISOString()};
+            render();
+        }""")
+        assert find(".home-stats strong").last.text_content() == "1"
+        assert find(".home-next a").get_attribute("href").endswith("/details")
+        page.evaluate("""() => {
+            state.hub.meetings[state.candidates[0].id].start_at = new Date(Date.now()-3600000).toISOString();
+            render();
+        }""")
+        assert find(".home-stats strong").last.text_content() == "0"
+        find(".home-progress").click()
+        with page.expect_response(lambda r: r.url.endswith("/progress") and r.ok):
+            find("[data-plan-step=gap]").check()
+        find(".home-link").click()
+        assert find(".home-progress progress").get_attribute("value") == "1"
+        find(".home-review .btn").click()
+        find(".result-tabs [data-key=review][aria-pressed=true]").wait_for()
         edit = find("[data-tool=from-review]")
         box = edit.bounding_box()
         assert box["y"] + box["height"] < 844
@@ -71,6 +103,26 @@ def inspect_workspace(browser, base, email):
         find(".result-tabs [data-key=interview]").click()
         find(".practice-header").wait_for()
     else:
+        assert not find(".home-dashboard").count()
+        find(".activity-data summary").click()
+        find("[data-tool=language]").click()
+        find("[data-tool=theme]").click()
+        check_widths()
+        find("[data-tool=language]").click()
+        find("[data-tool=theme]").click()
+        for days in ["14", "28", "7"]:
+            find("#chart-period").select_option(days)
+            assert find(".activity-data tbody tr").count() == 7
+            assert find(".activity-data summary strong").text_content() == "1"
+        check_widths()
+        find(".activity-data button").click()
+        assert find("[data-filter=from]").input_value() == find("[data-filter=to]").input_value()
+        assert find(".candidate-list .person").count() > 0
+        navigate("overview")
+        find(".stage-grid [data-id='Interview scheduled']").click()
+        assert find("[data-filter=stage]").input_value() == "Interview scheduled"
+        assert find(".candidate-list .person").count() == 0
+        find("[data-action=clear-filters]").click()
         navigate("candidates")
         find(".extra-filters summary").click()
         find("[data-filter=experience]").fill("55")
@@ -94,6 +146,12 @@ def automatic_upload(browser, base, fixture):
     find("#auth-form [name=password]").fill("example passphrase")
     find("#auth-form button[type=submit]").click()
     find(".mobile-nav").wait_for()
+    assert not find(".home-score").count()
+    find(".home-row[data-action=apply]").first.click()
+    find("#apply-form").wait_for()
+    page.keyboard.press("Escape")
+    find(".home-review .btn").click()
+    find("#private-form input[type=file]").wait_for()
     page.goto(base + "#api-key")
     service = find("[name=service]")
     picker = find("select[name=model]")

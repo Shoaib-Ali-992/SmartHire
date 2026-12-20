@@ -259,6 +259,14 @@ class Workflows(unittest.TestCase):
         self.assertTrue(data['insights']['highlights'])
         self.assertIsNone(data['score'])
         self.assertEqual(data['coaching']['rating']['score'], 80)
+        home = self.applicant.get('/api/workspace').json['savedResume']['review']
+        self.assertEqual(home['writingScore'], 80)
+        self.assertEqual(home['completed'], 0)
+        self.assertNotIn('result', home)
+        self.assertNotIn('savedResume', self.recruiter.get('/api/workspace').json)
+        self.assertIsNone(other.get('/api/workspace').json['savedResume'])
+        self.mutate(self.applicant, url + '/progress', body={'step': 'gap', 'done': True})
+        self.assertEqual(self.applicant.get('/api/workspace').json['savedResume']['review']['completed'], 1)
         self.assertNotIn('questions', data)
         self.assertGreaterEqual(len(data['coaching']['practice']), 5)
         self.assertNotIn('General resume review task', str(data['coaching']['practice']))
@@ -274,6 +282,7 @@ class Workflows(unittest.TestCase):
         with closing(connect(self.dbfile)) as conn:
             self.assertTrue(review_one(conn))
         changed = '/api/me/reviews/' + selected.json['id']
+        self.assertEqual(self.applicant.get('/api/workspace').json['savedResume']['review']['completed'], 0)
         self.assertEqual(self.applicant.get(changed).json['score'], 100)
         self.assertEqual(self.recruiter.get('/api/workspace').json['candidates'], [])
         self.assertEqual(self.applicant.get('/api/workspace').json['candidates'], [])

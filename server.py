@@ -608,7 +608,9 @@ def create_app(overrides=None):
                 review = (
                     db()
                     .execute(
-                        """SELECT id,processing,target,issue,updated FROM private_reviews
+                        """SELECT id,processing,target,issue,updated,result,
+                               (SELECT COUNT(*) FROM review_steps WHERE review_id=private_reviews.id) AS completed
+                               FROM private_reviews
                        WHERE applicant_id=? AND revision=?""",
                         (user["id"], saved["revision"]),
                     )
@@ -618,9 +620,14 @@ def create_app(overrides=None):
                     job = db().execute("""SELECT status FROM review_jobs WHERE review_id=?
                         UNION ALL SELECT 'Ready' AS status FROM review_reports WHERE review_id=?""",
                         (review["id"],review["id"])).fetchone()
+                    # Only this applicant's current revision. Keep report text out of workspace polls.
+                    summary = dict(review)
+                    report = summary.pop("result")
+                    if report and review["processing"] == "Ready":
+                        summary["writingScore"] = json.loads(report).get("coaching", {}).get("rating", {}).get("score")
                     data["savedResume"]["review"] = {
                         "automatic": job["status"] if job else None,
-                        **dict(review),
+                        **summary,
                         "target": json.loads(review["target"]),
                     }
         return jsonify(data)

@@ -94,9 +94,10 @@ function pipelineSummary(candidates) {
     ['Interview completed',meetings.filter(v=>v==='Interview completed').length],
     ['Offers recorded',meetings.filter(v=>v==='Offer letter').length],
   ];
-  return `<section class="panel pipeline-overview"><div class="release-row"><h2>Hiring pipeline</h2><small>Current stages · all roles</small></div>
-    <div class="stage-grid">${counts.map(([label,n])=>`<div><span>${label}</span><strong>${n}</strong>
-      <progress aria-label="${label}" value="${n}" max="${candidates.length}"></progress></div>`).join('')}</div></section>`;
+  return `<section class="panel pipeline-overview"><div class="release-row"><h2>Hiring pipeline</h2><small>Share of all applications · stages may overlap</small></div>
+    <div class="stage-grid">${counts.map(([label,n],i)=>`<button type="button" data-action="pipeline-filter" data-id="${['all','Shortlisted',...hiringStages][i]}">
+      <span>${label}</span><strong>${n}</strong>${icon('arrow-up-right')}
+      <progress aria-label="${label}" value="${n}" max="${candidates.length}"></progress></button>`).join('')}</div></section>`;
 }
 
 toolHandlers.speak = (_,btn) => {
