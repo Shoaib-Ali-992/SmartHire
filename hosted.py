@@ -64,7 +64,7 @@ def supervise(target="asgi:app", bind="0.0.0.0"):
         worker_env = {
             k: v
             for k, v in os.environ.items()
-            if k not in {"SH_SECRET_KEY", "SH_SETUP_CODE", "SH_RECRUITER_INVITE"}
+            if k not in {"SH_SECRET_KEY", "SH_SETUP_CODE", "SH_RECRUITER_INVITE"} and not k.startswith("STRIPE_")
         }
         children.append(subprocess.Popen([sys.executable, "worker.py"], env=worker_env))
         while all(p.poll() is None for p in children):

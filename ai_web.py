@@ -47,8 +47,10 @@ def report_rows(c, uid, ref, review_id=None, job_id=None):
     # Keep drafts for previous targets in AI workspace, never under a new target.
     if review_id:
         filters = """r.private_owner=? AND ((r.category='Resume answer' AND q.review_id=?)
-            OR (r.category<>'Resume answer' AND (r.job_id IS NULL OR r.job_id=?)))"""
-        args = (uid, review_id, job_id)
+            OR (r.category='Full review' AND EXISTS (SELECT 1 FROM review_jobs t
+              WHERE t.review_id=? AND t.result_id=r.id))
+            OR (r.category NOT IN ('Resume answer','Full review') AND (r.job_id IS NULL OR r.job_id=?)))"""
+        args = (uid, review_id, review_id, job_id)
     else:
         filters = "r.application_id=?"
         args = (ref["application_id"],)

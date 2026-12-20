@@ -60,6 +60,9 @@ const sessionChannel = typeof BroadcastChannel === 'function' ? new BroadcastCha
 function leaveWorkspace() {
   if (leaving) return;
   leaving = true;
+  activeKey = keyRevision = keyLookup = undefined;
+  keyTest = '';
+  window.speechSynthesis?.cancel();
   clearInterval(polling);
   clearTimeout(toastTimer);
   refreshSequence++;
@@ -224,7 +227,7 @@ async function startWorkspace() {
     if (document.hidden || demo || !sessionInfo.user) return;
     syncReviewChat();
     const pending = state.candidates.filter(candidate => ['Queued', 'Processing'].includes(candidate.processing));
-    if (!pending.length && !['Processing', 'Queued'].includes(state.savedResume?.review?.processing) && Date.now() - lastRefresh < 12000) return;
+    if (!pending.length && !['Queued','Running','Retrying'].includes(state.savedResume?.review?.automatic) && !['Processing', 'Queued'].includes(state.savedResume?.review?.processing) && Date.now() - lastRefresh < 12000) return;
     lastRefresh = Date.now();
     const previous = JSON.stringify(state);
     try {
@@ -560,6 +563,7 @@ function overview() {
       ${tool('View interview','workflow','calendar3','btn secondary',nextMeeting.candidate.id)}
     </section>` : ''}
     <div class="metrics">${metricHtml}</div>
+    ${pipelineSummary(candidates)}
     <div class="chart-grid">
       <section class="panel">
         ${panelHead('Application activity', 'New applications across all roles', period)}
@@ -823,6 +827,7 @@ function showDialog(title, description, body, footer = '') {
     ${body}
     ${footer ? `<div class="dialog-footer">${footer}</div>` : ''}`;
   if (!dialog.open) dialog.showModal();
+  if(!demo) setAutomatic(activeKey);
 }
 
 function notify(message) {
@@ -845,6 +850,7 @@ function editJob(id) {
       <div class="dialog-main">
         <label class="field">Job title<input name="title" required maxlength="100" value="${escapeHtml(job.title)}" placeholder="e.g. Python Developer"></label>
         ${tool('Draft description & skills','draft-job','stars')}
+        ${!demo && sessionInfo.personalAI ? tool('Draft with API','ai-compose','stars','btn secondary','job'):''}
         <div class="form-grid">
           <label class="field">Team<input name="team" required maxlength="80" value="${escapeHtml(job.team)}" placeholder="e.g. Engineering"></label>
           <label class="field">Minimum experience (years)<input name="experience" type="number" min="0" max="70" required value="${job.experience}"></label>

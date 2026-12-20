@@ -22,7 +22,21 @@ def configured(env):
     port = env.get("PORT", "3000")
     if not re.fullmatch(r"[1-9][0-9]{3,4}", port) or not 1024 <= int(port) <= 65535:
         raise SystemExit("Choose a valid unprivileged Railway port.")
+    optional = {}
+    if env.get("SH_ENABLE_SMTP") == "1":
+        if not env.get("SMTP_HOST") or not env.get("SMTP_FROM"):
+            raise SystemExit("Configure the SMTP host and sender before enabling email.")
+        optional.update({key: env[key] for key in ("SMTP_HOST","SMTP_FROM","SMTP_PORT","SMTP_USERNAME",
+                                                  "SMTP_PASSWORD","SMTP_TLS_MODE") if env.get(key)})
+    if env.get("SH_ENABLE_BILLING") == "1":
+        if not env.get("STRIPE_SECRET_KEY") or not env.get("STRIPE_WEBHOOK_SECRET"):
+            raise SystemExit("Configure both Stripe secrets before enabling billing.")
+        optional.update({key: env[key] for key in (
+            "STRIPE_SECRET_KEY","STRIPE_WEBHOOK_SECRET","STRIPE_PRICE_APPLICANT","STRIPE_PRICE_RECRUITER",
+            "STRIPE_TIER_STUDENT","STRIPE_TIER_PROFESSIONAL","STRIPE_TIER_RECRUITER","STRIPE_TIER_ENTERPRISE"
+        ) if env.get(key)})
     return {
+        **optional,
         **keys,
         "SH_DATABASE": "/data/smarthire/smarthire.sqlite3",
         "SH_DEPLOYMENT": "railway",

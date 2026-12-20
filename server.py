@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 import click
 import identity as auth
 import features
+import review_jobs
 import ai_web, ai_records, ai_providers
 from storage import file_key, protect, unlock, scan, snapshot as backup_database
 from flask import Flask, g, jsonify, redirect, request, send_file, session
@@ -161,7 +162,7 @@ def create_app(overrides=None):
         SESSION_REFRESH_EACH_REQUEST=False,
         PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
         MAX_CONTENT_LENGTH=MAX_RESUME + 64 * 1024,
-        MAX_FORM_PARTS=10,
+        MAX_FORM_PARTS=20,
         DEMO_ENABLED=os.getenv("SH_DEMO_ENABLED") == "1",
         PREVIEW_EMBED=os.getenv("SH_PREVIEW_EMBED") == "1",
         RECRUITER_INVITE=os.getenv("SH_RECRUITER_INVITE", ""),
@@ -203,6 +204,8 @@ def create_app(overrides=None):
 
     @app.after_request
     def headers(response):
+        if request.is_secure and not development:
+            response.headers["Strict-Transport-Security"] = "max-age=15552000"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
         allow_frame = embedded_preview and request.path in ("/", "/demo", "/signin")
@@ -382,6 +385,12 @@ def create_app(overrides=None):
         if account():
             return redirect("/")
         return app.send_static_file("index.html") if app.config["DEMO_ENABLED"] else ("Not found", 404)
+
+    @app.get("/readyz")
+    def readiness():
+        beat = db().execute("SELECT updated FROM worker_health WHERE id='main'").fetchone()
+        ready = bool(beat and time.time() - beat["updated"] < 180)
+        return jsonify(status="ready" if ready else "waiting"), 200 if ready else 503
 
     @app.get("/healthz")
     def health():
@@ -603,7 +612,9 @@ def create_app(overrides=None):
                     .fetchone()
                 )
                 if review:
+                    job = db().execute("SELECT status FROM review_jobs WHERE review_id=?", (review["id"],)).fetchone()
                     data["savedResume"]["review"] = {
+                        "automatic": job["status"] if job else None,
                         **dict(review),
                         "target": json.loads(review["target"]),
                     }
@@ -662,6 +673,7 @@ def create_app(overrides=None):
                 except ValueError as error:
                     raise ApiError("Choose a valid review target.") from error
                 review_id = schedule_review(user["id"], revision, target)
+                review_jobs.schedule(db(), app, user, review_id, request.form)
                 if request.form.get("question", "").strip():
                     ai_web.prepare_question(db(), app, review_id, request.form)
         return jsonify(revision=revision), 201
@@ -770,6 +782,7 @@ def create_app(overrides=None):
             private_resume(user, revision)
             body = json_body()
             identity = schedule_review(user["id"], str(revision), review_target(body))
+            review_jobs.schedule(db(), app, user, identity, body)
             if body.get("question"):
                 ai_web.prepare_question(db(), app, identity, body)
         return jsonify(id=identity), 202

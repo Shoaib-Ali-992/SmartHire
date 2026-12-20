@@ -8,6 +8,11 @@ from werkzeug.serving import make_server
 
 import personal_ai
 import test_connectors as fixtures
+from contextlib import closing
+from test_release import REPORT
+from db import connect
+from worker import review_one
+import review_jobs
 
 
 def inspect_workspace(browser, base, email):
@@ -40,7 +45,7 @@ def inspect_workspace(browser, base, email):
         find('.context-nav a[href="#builder"]').click()
         assert work.input_value() == "Created the sample report"
         navigate("resume")
-        find("[data-key=coach]").click()
+        find(".result-tabs [data-key=coach]").click()
         question = find(".rc-ask textarea")
         question.fill("Can I explain my project better?")
         navigate("applications")
@@ -77,6 +82,42 @@ def inspect_workspace(browser, base, email):
     page.close()
 
 
+def automatic_upload(browser, base, fixture):
+    page = browser.new_page(viewport={"width":390,"height":844})
+    page.set_default_timeout(9000)
+    errors = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    page.goto(base)
+    find = page.locator
+    find("#auth-form [name=email]").fill("applicant@example.test")
+    find("#auth-form [name=password]").fill("example passphrase")
+    find("#auth-form button[type=submit]").click()
+    find(".mobile-nav").wait_for()
+    page.goto(base + "#api-key")
+    find("[name=credential]").fill("offline-example-only")
+    find("[name=model]").fill("test-model")
+    find("[data-sh=pa-connect] [type=submit]").click()
+    find("[data-tool=pa-test]").wait_for()
+    find('.mobile-nav a[href="#resume"]').click()
+    find("#private-form input[type=file]").set_input_files({
+        "name":"practice.docx",
+        "mimeType":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "buffer":fixtures.fixtures.document(fixtures.RESUME)})
+    find("[name=autoConsent]").check()
+    find("#private-form [type=submit]").first.click()
+    find(".coach-loading").first.wait_for()
+    with closing(connect(fixture.dbfile)) as c, patch.object(personal_ai, "generate", return_value=REPORT) as generate:
+        assert review_one(c)
+        assert review_jobs.process(c)
+        generate.assert_called_once()
+    find(".pipeline [data-key=coach]").click(timeout=20000)
+    find(".rc-answer").first.wait_for()
+    assert "Built Flask services" in page.inner_text("body")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not errors, errors
+    page.close()
+
+
 def run():
     fixture = fixtures.Connectors()
     with patch.dict(os.environ, SH_LOCAL_AI="1", SH_PERSONAL_AI="1"), patch.object(
@@ -85,13 +126,17 @@ def run():
         try:
             fixture.setUp()
             os.environ["SH_LOCAL_AI"] = "0"
-            fixture.upload()
+
             with make_server("127.0.0.1", 0, fixture.app, threaded=True) as server:
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 try:
                     with sync_playwright() as pw:
                         browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM") or None)
+                        automatic_upload(browser, f"http://127.0.0.1:{server.server_port}/", fixture)
+                        fixture.submit("cv.docx", fixtures.fixtures.document(fixtures.RESUME))
+                        with closing(connect(fixture.dbfile)) as c:
+                            assert fixtures.screen_one(c)
                         for email in ["applicant", "owner"]:
                             inspect_workspace(browser, f"http://127.0.0.1:{server.server_port}/", email)
                         browser.close()

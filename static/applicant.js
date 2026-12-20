@@ -439,6 +439,7 @@ function myResumePage() {
     </header>
     <nav class="result-tabs" aria-label="Resume sections">${sections.map(([id,label]) =>
       `<button type="button" data-tool="result-section" data-key="${id}" aria-pressed="${section===id}">${label}</button>`).join('')}</nav>
+    ${section === 'review' ? autoProgress(review.automatic) : ''}
     ${section === 'review' ? `<div class="result-grid">
       <section class="panel first-edit">
         <small>${icon('pencil-square')} First improvement</small>
@@ -456,6 +457,7 @@ function myResumePage() {
       </section>
     </div>
     ${versionComparison(coaching.rating,title)}
+    ${versionArchive(state.hub.versions)}
     ${feedbackPanel(candidate, coaching, true)}` : ''}
     ${section === 'interview' ? practicePanel(candidate, coaching, general ? 'your next interview' : title) : ''}
     ${section === 'ats' ? atsFindings(ats) + actionRow(tool('Edit my resume','from-review','pencil-square','btn primary')) : ''}
@@ -505,7 +507,17 @@ async function savePrivateFile(form, submit) {
   if (submit) submit.textContent = saving ? 'Saving…' : 'Reviewing…';
   try {
     const target = selectedTarget(form);
-    const question = demo ? '' : coachQuestion(form);
+    const auto=body.get('autoConsent')==='yes';
+    const opts={};
+    if(auto) {
+      if(saving) throw Error('Choose review to run the API, or clear the API checkbox to save only.');
+      opts.autoRevision=form.querySelector('[data-automatic]').dataset.rev;
+      opts.autoConsent='yes';
+      opts.autoLanguage=body.get('autoLanguage');
+      body.set('autoRevision',opts.autoRevision);
+      body.delete('question');
+    }
+    const question = demo || auto ? '' : coachQuestion(form);
     if (question && sessionInfo.chatFirst && sessionInfo.chatReview) {
       body.set('question',question);
       body.set('share','yes');
@@ -521,7 +533,7 @@ async function savePrivateFile(form, submit) {
       privateResult = { id: response.id, detail: response.result };
     } else {
       await api(existing ? '/me/resume/' + existing + '/review' : '/me/resume',
-        { method: 'POST', body: existing ? { ...target, question, share: body.get('share') === 'yes' } : body });
+        { method: 'POST', body: existing ? { ...target, ...opts, question, share: body.get('share') === 'yes' } : body });
       privateResult = null;
       await refreshWorkspace();
     }

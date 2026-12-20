@@ -2,7 +2,7 @@
 function reviewQuestionField() {
   if (demo) return '';
   const chat = sessionInfo.chatReview && sessionInfo.chatFirst;
-  return `<div class="rc-upload">
+  return `${automaticChoice()}<div class="rc-upload">
     ${sessionInfo.personalAI ? `<details><summary>Optional · Prepare a separate question</summary>` : ''}
     <label class="field">${chat ? 'Question for ChatGPT (optional)' : 'Question for the quick guide (optional)'}
       <textarea name="question" dir="auto" rows="2" maxlength="740" placeholder="What should I improve before applying?"></textarea>

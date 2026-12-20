@@ -3,6 +3,7 @@ import json
 import os
 import re
 import time
+import review_jobs as jobs
 from uuid import uuid4
 
 from flask import jsonify, request, session
@@ -66,7 +67,7 @@ def settings(c, app, user):
     if not enabled(app):
         return None
     row = current(c, user)
-    return dict(options=LABELS, testQuestion=TEST_QUESTION, active={k: row[k] for k in ("provider", "model", "revision")} if row else None)
+    return dict(usage=jobs.usage(c,user["id"],binding()) if row else None, options=LABELS, testQuestion=TEST_QUESTION, active={k: row[k] for k in ("provider", "model", "revision")} if row else None)
 
 
 def aad(row):
@@ -106,32 +107,36 @@ def models(p, key):
 
 
 def generate(p, model, key, prompt):
+    guide = GUIDE
+    if isinstance(prompt, jobs.ReportPrompt):
+        guide = ("You are a resume coach. " + GUIDE[GUIDE.index("Treat submitted"):GUIDE.index("For interviews put")]
+                 + jobs.INSTRUCTION + "the language specified by the top-level question. Omit Markdown fences.")
     base, auth = SERVICES[p][1], headers(p, key)
     if p in ("openai", "xai"):
         doc = P.request_json(base + "/responses", auth, dict(
-            model=model, instructions=GUIDE, input=prompt, store=False, max_output_tokens=4000))
+            model=model, instructions=guide, input=prompt, store=False, max_output_tokens=4000))
         parts = [part.get("text") for msg in doc.get("output", []) if msg.get("type") == "message"
                  for part in msg.get("content", []) if part.get("type") == "output_text"]
     elif p == "gemini":
         doc = P.request_json(base + "/models/" + model + ":generateContent", auth, {
-            "systemInstruction": {"parts": [{"text": GUIDE}]},
+            "systemInstruction": {"parts": [{"text": guide}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {"maxOutputTokens": 4000},
         })
         parts = [x.get("text") for x in doc["candidates"][0]["content"]["parts"] if not x.get("thought")]
     elif p == "anthropic":
         doc = P.request_json(base + "/messages", auth, dict(
-            model=model, system=GUIDE, messages=[dict(role="user", content=prompt)], max_tokens=4000))
+            model=model, system=guide, messages=[dict(role="user", content=prompt)], max_tokens=4000))
         parts = [x.get("text") for x in doc["content"] if x.get("type") == "text"]
     else:
         doc = P.request_json(base + "/chat/completions", auth, dict(
             model=model, max_tokens=3000,
-            messages=[dict(role="system", content=GUIDE), dict(role="user", content=prompt)]))
+            messages=[dict(role="system", content=guide), dict(role="user", content=prompt)]))
         parts = [doc["choices"][0]["message"]["content"]]
     text = "\n".join(x for x in parts if isinstance(x, str)).strip()
     if not text or key in text:
         raise P.ProviderError()
-    return text[:24000]
+    return jobs.Reply(text[:24000], doc)
 
 
 def checked_call(fn, *args):
@@ -229,8 +234,10 @@ def setup(app, db, require, limit):
                 ON CONFLICT(sid) DO UPDATE SET provider=excluded.provider, model=excluded.model,
                 revision=excluded.revision,secret=excluded.secret,busy_until=0""",
                 (row["sid"], p, model, row["revision"], secret))
+            jobs.configure(c, row["sid"], body)
         return jsonify(settings(c, app, user))
 
+    @app.post("/api/personal-ai/job", defaults={"kind": "job", "record_id": None})
     @app.post("/api/personal-ai/test", defaults={"kind": "test", "record_id": None})
     @app.post("/api/personal-ai/practice", defaults={"kind": "practice", "record_id": None})
     @app.post("/api/personal-ai/<kind>/<uuid:record_id>")
@@ -243,7 +250,7 @@ def setup(app, db, require, limit):
             raise ApiError("Confirm sharing and provider charges before sending.")
         test = record_id is None and kind == "test"
         ephemeral = record_id is None
-        if not test and (user["role"] == "admin" or (ephemeral and user["role"] != "applicant")):
+        if not test and (user["role"] == "admin" or (ephemeral and user["role"] != ("recruiter" if kind == "job" else "applicant"))):
             raise ApiError("Open your own workspace.", 403)
         question = TEST_QUESTION if test else required_string(body, "question", 7000 if ephemeral else 800)
         try:
@@ -261,14 +268,28 @@ def setup(app, db, require, limit):
                 raise ApiError("Your AI settings changed. Refresh this page.", 409)
             if row["busy_until"] > time.time():
                 raise ApiError("A request is already in progress.", 409)
+            if not ephemeral and kind == "resume" and body.get("reuse") is True:
+                cached = c.execute("""SELECT r.id,r.payload FROM ai_questions q JOIN ai_results r
+                    ON q.response_id=r.id WHERE q.review_id=? AND r.owner=? AND r.mode='personal'
+                    AND r.provider=? ORDER BY r.generated DESC LIMIT 1""", (rid,user["id"],row["provider"])).fetchone()
+                if cached:
+                    previous = json.loads(unlock(bytes(cached["payload"])))
+                    if previous["question"] == question and previous["model"] == row["model"]:
+                        return jsonify(result_id=cached["id"], cached=True)
             secret = bytes(row["secret"])
             try:
                 key = file_key().decrypt(secret[:12], secret[12:], aad(row)).decode()
             except InvalidTag:
                 raise ApiError("Reconnect your API key.", 409) from None
+            meter = jobs.reserve(c, user["id"], row)
+            if not meter:
+                raise ApiError("Daily API call limit reached. Resets at midnight UTC.", 429)
             c.execute("UPDATE personal_ai SET busy_until=? WHERE sid=?", (lease, binding()))
+        answer = None
         try:
             p = row["provider"]
+            if kind == "job":
+                question = "Draft a job description or a job-based interview rubric. No personal information or selection decisions. " + question
             if "previous" in data and data["previous"][0] != p:
                 del data["previous"]
             prompt = json.dumps(dict(data=data, question=question), ensure_ascii=False, indent=1)
@@ -296,5 +317,6 @@ def setup(app, db, require, limit):
             return jsonify(result)
         finally:
             with write(c):
+                jobs.finish(c, meter, row, answer)
                 c.execute("UPDATE personal_ai SET busy_until=0 WHERE sid=? AND revision=? AND busy_until=?",
                           (binding(), row["revision"], lease))

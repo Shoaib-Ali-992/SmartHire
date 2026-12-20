@@ -394,7 +394,8 @@ function paintWriter() {
     card(
       'Resume',
       `<article class="sh-paper ${e(writer.fields.theme)}">${r.resume.map(([text, level]) => `<p class="sh-${level}">${e(text)}</p>`).join('')}</article>` +
-        tool('Resume PDF', 'save-pdf', 'download', 'btn primary', 'resume'),
+        actionRow(tool('Resume PDF', 'save-pdf', 'download', 'btn primary', 'resume'),
+          tool('Resume DOCX','save-docx','file-earmark-text','btn secondary','resume')),
     ) +
     card(
       'Suggested rewrites',
@@ -404,7 +405,9 @@ function paintWriter() {
     card(
       'Cover letter',
       `<textarea id="sh-letter" rows="16" aria-label="Cover letter draft">${e(r.cover)}</textarea>` +
-        tool('Cover letter PDF', 'save-pdf', 'download', 'btn secondary', 'cover'),
+        actionRow(tool('Cover letter PDF', 'save-pdf', 'download', 'btn secondary', 'cover'),
+          tool('Cover letter DOCX','save-docx','file-earmark-text','btn secondary','cover'),
+          !demo && sessionInfo.personalAI ? tool('Write with API','ai-compose','stars','btn secondary','cover'):''),
     );
 }
 formHandlers.writer = async (fields) => {
@@ -444,17 +447,19 @@ toolHandlers.rewrite = (idx) => {
   area.focus();
   notify('Edit the suggested wording and create drafts again.');
 };
-toolHandlers['save-pdf'] = async (kind) => {
+toolHandlers['save-docx'] = kind => exportDraft(kind,'docx');
+toolHandlers['save-pdf'] = kind => exportDraft(kind,'pdf');
+async function exportDraft(kind,format) {
   const fields = Object.fromEntries(new FormData($sh('[data-sh=writer]')));
   if (JSON.stringify(fields) !== JSON.stringify(writer.fields))
     throw Error('Create drafts again to include your changes.');
-  const response = await fetch('/api/tools/pdf', {
+  const response = await fetch('/api/tools/'+format, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': sessionInfo.csrf },
     body: JSON.stringify({ ...fields, kind, cover: $sh('#sh-letter').value }),
   });
   if (!response.ok) throw Error((await response.json()).error);
-  saveReport(await response.blob(), 'SmartHire-' + kind + '.pdf');
+  saveReport(await response.blob(), 'SmartHire-' + kind + '.' + format);
 };
 function careerPage() {
   const p = state.hub.profile;
@@ -652,6 +657,7 @@ function paintPractice() {
       card(
         `Question ${s.rounds.length + 1} · ${s.fromChat ? 'ChatGPT · ' : ''}${e(s.title)}`,
         `<h2>${e(q)}</h2>` +
+          (window.speechSynthesis ? tool('Listen to question','speak','volume-up','text-button') : '') +
           shForm(
             'answer',
             field('Your answer', 'answer', '', 'area', 'rows="8" required maxlength="5000"') +
@@ -720,6 +726,7 @@ toolHandlers['practice-report'] = () =>
     'SmartHire-practice',
   );
 toolHandlers.dictate = (_, btn) => {
+  window.speechSynthesis?.cancel();
   const dictation = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
   const input = $sh('[name=answer]', btn.form);
   dictation.lang = urdu ? 'ur-PK' : 'en-US';
@@ -736,6 +743,7 @@ function meetingCard(id, compact = false) {
   if (!m) return '';
   if (compact) return `<a class="text-button" href="${reviewLink(id, 'details')}">${e(m.stage)}</a>`;
   return `<div class="sh-meeting"><h3>${e(m.stage)}</h3>
+    ${googleCalendar(m)}
     ${m.start_at && m.link ? `<p>${e(new Date(m.start_at).toLocaleString())} · ${e(Intl.DateTimeFormat().resolvedOptions().timeZone)}</p>${actionRow(`<a href="${e(m.link)}" target="_blank" rel="noopener noreferrer" class="btn primary">Join meeting</a>`, tool('Add to calendar', 'calendar', 'calendar3', 'btn secondary', id))}` : ''}
     ${m.offer ? `<pre>${e(m.offer)}</pre>` + tool('Download offer', 'offer', 'download', 'btn secondary', id) : ''}</div>`;
 }
@@ -755,6 +763,7 @@ function workflow(id) {
     c.name,
     'Interview management · ' + (getJob(c.jobId)?.title || ''),
     meetingCard(id) +
+      (c.status==='Shortlisted' ? '<a href="https://meet.google.com/new" class="text-button" target="_blank" rel="noopener noreferrer">Create a Google Meet link ↗</a><small>Paste the meeting link below. No invitation is sent by this link.</small>' : '')+
       (c.status === 'Shortlisted'
         ? `<details ${scheduled ? '' : 'open'}><summary>Interview scheduling</summary>${form}</details>` +
           (scheduled
@@ -920,8 +929,9 @@ function comparePage() {
         tags(job.skills) +
         shForm(
           'bulk',
-          `<label class="field resume-picker">Drop up to 20 PDF or DOCX files here · 5 MB each<input type="file" required name="files" multiple accept=".pdf,.docx"></label>
-        <p id="bulk-progress" role="status"></p>`,
+          `<label class="field resume-picker">Drop up to 100 PDF or DOCX files here · 5 MB each<input type="file" required name="files" multiple accept=".pdf,.docx"></label>
+        <progress id="batch-meter" value="0" max="100" hidden></progress>
+        <p id="bulk-progress" role="status"></p><button type="button" data-tool="batch-stop" hidden class="text-button">Stop after current file</button>`,
           'Analyze files',
           job.id,
         ),
@@ -929,7 +939,7 @@ function comparePage() {
     )}
       ${card(
         'Side-by-side review',
-        `<div class="sh-compare">${
+        evidenceGrid(job, records) + `<div class="sh-compare">${
           records
             .map(
               (
@@ -950,13 +960,25 @@ document.addEventListener('change', (event) => {
     render();
   }
 });
+toolHandlers['batch-stop']=(_,btn)=>{btn.form.dataset.stop='yes';};
 formHandlers.bulk = async (_, id, form, data) => {
   const files = data.getAll('files'),
     errors = [],
     job = getJob(id);
-  if (files.length > 20) throw Error('Choose up to 20 files.');
+  if (files.length > 100) throw Error('Choose up to 100 files.');
+  const limits=state.hub.limits['Bulk files'];
+  const remaining=limits[state.hub.profile.plan!=='Free'?1:0]-(state.hub.usage['Bulk files']||0);
+  if(files.length>remaining)throw Error('Your plan has '+Math.max(0,remaining)+' files remaining this month.');
+  const meter=$sh('#batch-meter');
+  meter.max=files.length;
+  meter.hidden=false;
+  form.querySelector('[data-tool=batch-stop]').hidden=false;
+  let completed=0;
+  const seen=new Set();
+  delete form.dataset.stop;
   const progress = $sh('#bulk-progress');
   for (const [idx, file] of files.entries()) {
+    if(form.dataset.stop || !form.isConnected || leaving) break;
     progress.textContent = `Reviewing ${idx + 1} of ${files.length}…`;
     const sent = new FormData();
     sent.append('resume', file);
@@ -964,13 +986,23 @@ formHandlers.bulk = async (_, id, form, data) => {
     sent.append('title', job.title);
     sent.append('skills', job.skills.join(','));
     try {
+      if (!file.size || file.size>5242880) throw Error('Choose a file up to 5 MB.');
+      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))).join('.');
+      if(seen.has(digest))throw Error('Duplicate skipped.');
       const result = await post('/tools/bulk', sent);
+      seen.add(digest);
+      completed++;
       if (demo) state.hub.bulk.unshift(result);
     } catch (err) {
-      errors.push(file.name + ' · ' + err.message);
+      errors.push((state.hub.profile.blind?'File '+(idx+1):file.name) + ' · ' + err.message);
+      if(err.code===429) break;
+    } finally {
+      meter.value=idx+1;
     }
   }
-  await changed(`${files.length - errors.length} files reviewed.`);
+  if(leaving)return;
+  if(!form.isConnected){await refreshWorkspace();return;}
+  await changed(`${completed} of ${files.length} files reviewed.`);
   if (errors.length)
     box('Files needing attention', 'Other results have been saved.', `<pre>${e(errors.join('\n'))}</pre>`);
 };
@@ -1085,18 +1117,13 @@ function settingsPage() {
       card(
         p.plan + ' plan',
         Object.entries(h.limits)
-          .map(([k, [a, b]]) => pct(k, h.usage[k] || 0, p.plan === 'Premium' ? b : a))
+          .map(([k, [a, b]]) => pct(k, h.usage[k] || 0, p.plan !== 'Free' ? b : a))
           .join('') +
-          `<details><summary>Free & Premium allowances</summary>${Object.entries(h.limits)
-            .map(([k, [a, b]]) => line(e(k), a + ' / ' + b))
-            .join('')}</details>` +
+          `<details><summary>Compare monthly allowances</summary>${Object.entries(h.tiers || {}).map(([tier,limits])=>
+            `<div class="tier-item"><strong>${e(tier)}</strong><p>${Object.entries(limits).map(([k,n])=>e(k)+' · '+n).join(' / ')}</p></div>`).join('')}</details>` +
           (p.billing
-            ? tool(
-                p.subscribed ? 'Manage billing' : 'View Premium checkout',
-                'billing',
-                'arrow-up-right',
-                'btn primary',
-              )
+            ? p.subscribed ? tool('Manage billing','billing','arrow-up-right','btn primary') :
+              actionRow(...p.checkout.map(tier=>tool('View '+tier+' checkout','billing','arrow-up-right','btn secondary',tier)))
             : '<p>Online billing is off. Use the support form to request a plan change.</p>'),
         'Monthly usage resets on the first day of each month, UTC.' +
           (p.plan_until ? ' Access through ' + e(p.plan_until) + '.' : ''),
@@ -1150,6 +1177,7 @@ function adminPage() {
           `<a href="#${page}"><h3>${title} ${icon('arrow-up-right')}</h3><b>${value}</b></a>`,
       )
       .join('')}</div>` +
+    (a.operations ? card('Service readiness', Object.entries(a.operations).map(([name,value])=>line(e(name),e(String(value)))).join('')) : '')+
     split(
       card(
         'Service usage',
@@ -1198,10 +1226,10 @@ function userPage() {
                   )
                 : '',
               manageButton(
-                u.plan === 'Premium' ? 'Set Free' : 'Grant Premium',
+                (u.plan && u.plan !== 'Free') ? 'Set Free' : 'Grant plan',
                 'plan',
                 u.id,
-                u.plan !== 'Premium',
+                !u.plan || u.plan === 'Free',
               ),
               manageButton(u.suspended ? 'Reinstate' : 'Suspend', 'suspended', u.id, !u.suspended),
             ),
@@ -1311,17 +1339,19 @@ Object.assign(toolHandlers, {
         'Permanently delete account',
       ),
     ),
-  billing: async () => {
-    location.href = (await post('/billing')).url;
+  billing: async (tier) => {
+    location.href = (await post('/billing',{tier})).url;
   },
   manage: (key) => {
     const [action, id, value] = key.split('|');
     if (action === 'plan' && value === '1')
       return box(
-        'Grant Premium',
+        'Grant plan',
         'Leave the end date blank for ongoing access.',
         shForm(
           'grant',
+          selectBox('Plan','tier',(state.hub.admin.users.find(u=>u.id===id)?.role==='recruiter'?
+            ['Recruiter','Enterprise','Premium']:['Student','Professional','Premium']).map(v=>[v,v]),'Premium')+
           field('End date', 'until', '', 'date', 'min="' + stamp().slice(0, 10) + '"'),
           'Grant access',
           id,
@@ -1485,6 +1515,18 @@ const translations = {
   'Save limits': 'حدود محفوظ کریں',
   'Job listings': 'ملازمتوں کی فہرست',
   'Service usage': 'سروس کا استعمال',
+  'Service readiness': 'سروس کی تیاری',
+  'Full API review': 'مکمل API جائزہ',
+  'Report language': 'رپورٹ کی زبان',
+  'Open report': 'رپورٹ کھولیں',
+  'Ask coach': 'رہنمائی لیں',
+  'Compare monthly allowances': 'ماہانہ حدود کا موازنہ',
+  'Hiring pipeline': 'بھرتی کے مراحل',
+  'Listen to question': 'سوال سنیں',
+  'Write with API': 'API سے لکھیں',
+  'Resume DOCX': 'ریزیومے DOCX',
+  'Cover letter DOCX': 'درخواست کا خط DOCX',
+  'Today’s API usage': 'آج کا API استعمال',
   'AI budget': 'اے آئی کا بجٹ',
   'Open tickets': 'کھلی شکایات',
   'Find your next role.': 'اپنی اگلی ملازمت تلاش کریں۔',

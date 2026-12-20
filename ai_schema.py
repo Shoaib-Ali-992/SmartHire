@@ -59,3 +59,28 @@ CREATE TABLE IF NOT EXISTS ai_tasks (
 );
 CREATE INDEX IF NOT EXISTS ai_tasks_lookup ON ai_tasks(status,lease_until,id);
 """
+SQL += """
+CREATE TABLE IF NOT EXISTS review_jobs (
+ review_id TEXT PRIMARY KEY REFERENCES private_reviews(id) ON DELETE CASCADE,
+ sid TEXT NOT NULL REFERENCES login_sessions(digest) ON DELETE CASCADE,
+ revision TEXT NOT NULL, language TEXT NOT NULL, status TEXT NOT NULL,
+ updated INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, wait_until INTEGER NOT NULL DEFAULT 0,
+ result_id TEXT REFERENCES ai_results(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS review_jobs_queue ON review_jobs(status,wait_until);
+CREATE TABLE IF NOT EXISTS api_meter (
+ id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ period TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, state TEXT NOT NULL,
+ input_tokens INTEGER, output_tokens INTEGER, estimated_usd REAL
+);
+CREATE INDEX IF NOT EXISTS api_meter_owner ON api_meter(owner,period);
+CREATE TABLE IF NOT EXISTS api_limits (
+ sid TEXT PRIMARY KEY REFERENCES personal_ai(sid) ON DELETE CASCADE,
+ day_limit INTEGER NOT NULL, input_price REAL, output_price REAL
+);
+CREATE TABLE IF NOT EXISTS review_history (
+ review_id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES private_resumes(applicant_id) ON DELETE CASCADE,
+ score INTEGER NOT NULL, target TEXT NOT NULL, created TEXT NOT NULL, criteria TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS worker_health (id TEXT PRIMARY KEY,updated INTEGER NOT NULL);
+"""

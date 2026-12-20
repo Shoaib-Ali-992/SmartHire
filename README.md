@@ -8,6 +8,10 @@ SmartHire is a hiring workspace for small teams. Recruiters post roles, review r
 
 Use the smallest available machine and check your personal [included usage](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces) before creating it. Use fictional data only. See [the setup steps](CONNECTORS.md#github-codespaces-pilot).
 
+## Automatic review and release checks
+
+Connect a personal API key and choose **Full API review** on a private upload. See [production checks and limits](PRODUCTION.md) for consent, usage, account tiers, verification and recovery.
+
 ## Direct answers with your own API key
 
 Choose **API Key** in the main menu or Settings. Applicants and recruiters can also use AI workspace. Choose your provider, enter a restricted API key and select **Load models** or enter a text model ID. Select **Use for this session**. Loading a list checks access to model metadata only. After saving, **Test API** sends the displayed sample question to the chosen model. It can use provider credits. Only a successful reply verifies generation. Administrators can test their own key without changing the server configuration or accessing any applicant data.

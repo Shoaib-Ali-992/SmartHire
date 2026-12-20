@@ -1,7 +1,8 @@
 // State labels only. A different session credential always needs a fresh test.
-let keyRevision, keyTest = '', keyLookup;
+let activeKey, keyRevision, keyTest = '', keyLookup;
 function showKeyStatus(config) {
   if (config) {
+    activeKey = config.active;
     keyLookup = null;
     const revision = config.active?.revision || null;
     if (revision !== keyRevision) keyTest = '';
@@ -12,6 +13,7 @@ function showKeyStatus(config) {
       if (lookup === keyLookup && !leaving) showKeyStatus(info);
     }).catch(() => { if (keyLookup === lookup) keyLookup = null; });
   }
+  setAutomatic(activeKey);
   const label = keyRevision ? (keyTest || 'Saved · untested') : '';
   document.querySelectorAll('[data-key-state]').forEach(node => {
     node.replaceChildren();
@@ -67,7 +69,7 @@ function personalSettings(config, expanded = false) {
   return `<div class="pa-settings">
     ${active ? `<div class="pa-active"><strong>${e(options[active.provider])} · ${e(active.model)}</strong>
       ${tool('Remove key','pa-remove','','text-button',active.revision)}</div>` : ''}
-    ${active && expanded ? apiTest(config) : ''}
+    ${active && expanded ? apiAllowance(config.usage)+apiTest(config) : ''}
     <details ${expanded && !active ? 'open' : ''}><summary>${active ? 'Change provider, model or key' : 'Use my API key · Get answers here'}</summary>
       <form data-sh="pa-connect" autocomplete="off" class="pa-form">
         <p>Choose a provider you trust. Use a restricted API key with a spending limit where available. A chat subscription or password cannot be used here.</p>
@@ -83,6 +85,11 @@ function personalSettings(config, expanded = false) {
           <select name="available"></select>
         </label>
         <small data-pa-info role="status">Load models sends the key to the selected provider without your document. You can also enter a model ID manually.</small>
+        <details class="budget-options"><summary>Usage limits & cost estimates</summary>
+        ${field('Maximum calls per day (UTC)','dayLimit',config.usage?.cap || 20,'number','min="1" max="200" required')}
+        <div class="coach-selects">${field('Input USD / 1M tokens','inputPrice','','number','step="any" min="0" max="10000"')}
+        ${field('Output USD / 1M tokens','outputPrice','','number','step="any" min="0" max="10000"')}</div>
+        <small>Optional prices from your model provider. Usage counts attempts across your account. Set a billing cap with the provider too.</small></details>
         <p class="form-error" role="alert" hidden></p>
         <div class="rc-submit"><small>SmartHire encrypts one key per sign-in. Remove it here or sign out to delete it. Saving a key does not run a review.</small>
           <button type="submit" class="btn primary">Use for this session</button></div>
@@ -139,10 +146,10 @@ async function refreshPersonal(el, message) {
   } else if (el.isConnected) await loadAiPanel();
   notify(message);
 }
-formHandlers['pa-connect'] = async ({service,credential,model}, _, form) => {
+formHandlers['pa-connect'] = async ({service,credential,model,dayLimit,inputPrice,outputPrice}, _, form) => {
   const key = credential.trim();
   form.elements.credential.value = '';
-  await post('/personal-ai',{action:'connect',provider:service,key,model});
+  await post('/personal-ai',{action:'connect',provider:service,key,model,dayLimit,inputPrice,outputPrice});
   await refreshPersonal(form, 'Key saved for this sign-in. Test it on the API Key page.');
 };
 toolHandlers['pa-remove'] = async (revision,btn) => {
@@ -176,7 +183,8 @@ formHandlers['pa-ask'] = async (_,id,form) => {
   if (!question) throw Error('Enter a question.');
   const path = node.dataset.report.replace('/ai-report/', '/personal-ai/');
   const clear = submittedQuestion(form);
-  await post(path,{question,revision,version,consent:form.elements.consent.checked});
+  const saved=await post(path,{question,revision,version,reuse:true,consent:form.elements.consent.checked});
+  if(saved.cached) notify('Showing your saved answer. No new API call.');
   clear();
   if (node.isConnected) await syncReviewChat(true);
 };

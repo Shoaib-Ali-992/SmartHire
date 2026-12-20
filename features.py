@@ -27,10 +27,26 @@ CAPS = {
 PUBLIC = ('company', 'website', 'logo', 'approved', 'about', 'location')
 
 
+TIERS = {"applicant": ("Student", "Professional"), "recruiter": ("Recruiter", "Enterprise")}
+SCALE = {"Student": 0.5, "Professional": 1.5, "Recruiter": 1, "Enterprise": 4, "Premium": 1}
+
+
+def quota(feature, tier):
+    free, premium = CAPS[feature]
+    return free if tier == "Free" else int(premium * SCALE[tier])
+
+
+def prices(role):
+    choices = {"Premium": os.getenv("STRIPE_PRICE_" + role.upper())}
+    for name in TIERS.get(role, ()):
+        choices[name] = os.getenv("STRIPE_TIER_" + name.upper())
+    return {k: v for k,v in choices.items() if v and list(choices.values()).count(v) == 1}
+
+
 def plan(p):
     return (
-        'Premium'
-        if p['plan'] == 'Premium'
+        p['plan']
+        if p['plan'] in SCALE
         and (not p['plan_until'] or p['plan_until'] >= datetime.now(timezone.utc).date().isoformat())
         else 'Free'
     )
@@ -39,7 +55,7 @@ def plan(p):
 def consume(conn, uid, feature):
     from server import ApiError, now
 
-    cap = CAPS[feature][int(plan(member(conn, uid)) == 'Premium')]
+    cap = quota(feature,plan(member(conn,uid)))
     row = conn.execute(
         """INSERT INTO usage_log(user_id,feature,month,amount) VALUES(?,?,?,1)
         ON CONFLICT(user_id,feature,month) DO UPDATE SET amount=usage_log.amount+1 RETURNING amount""",
@@ -51,11 +67,14 @@ def consume(conn, uid, feature):
 
 def archive_rating(conn, uid):
     row = conn.execute(
-        "SELECT result,target,updated FROM private_reviews WHERE applicant_id=? AND processing='Ready'",
+        "SELECT id,result,target,updated FROM private_reviews WHERE applicant_id=? AND processing='Ready'",
         (uid,),
     ).fetchone()
     if row:
         rating = json.loads(row['result'])['coaching']['rating']
+        conn.execute('''INSERT INTO review_history VALUES(?,?,?,?,?,?) ON CONFLICT(review_id) DO NOTHING''',
+                     (row['id'], uid, rating['score'], json.loads(row['target'])['title'],
+                      row['updated'], json_text(rating['criteria'])))
         conn.execute('DELETE FROM past_reviews WHERE user_id=?', (uid,))
         conn.execute(
             'INSERT INTO past_reviews VALUES(?,?,?,?,?)',
@@ -121,6 +140,18 @@ def setup(app, db, require, account, limit, require_demo):
             raise Error('This job is unavailable.', 404)
         return job
 
+    def operations():
+        beat = db().execute("SELECT updated FROM worker_health WHERE id='main'").fetchone()
+        return {
+            'Worker heartbeat': 'Fresh' if beat and time.time()-beat['updated']<180 else 'Check worker',
+            'Queued API reports': rows("SELECT COUNT(*) AS n FROM review_jobs WHERE status IN ('Queued','Retrying','Running')")[0]['n'],
+            'API reports needing attention': rows("SELECT COUNT(*) AS n FROM review_jobs WHERE status IN ('Limit reached','Unverified response','Check provider','Unavailable')")[0]['n'],
+            'Email verification': 'Configured' if app.config['MAIL_ENABLED'] else 'Not configured',
+            'Daily backup destination': 'Configured' if os.getenv('SH_BACKUP_DIR') else 'Not configured',
+            'Database': 'PostgreSQL' if str(app.config['DATABASE']).startswith(('postgres://','postgresql://')) else 'SQLite',
+            'Original file retention': (os.getenv('SH_RESUME_RETENTION_DAYS') or '0')+' days (0 disables expiry)',
+        }
+
     def admin_view():
         users = rows("""SELECT u.id,u.name,u.email,u.role,u.created,m.company,m.website,m.approved,m.suspended,m.plan,m.plan_until
             FROM users u LEFT JOIN members m ON m.user_id=u.id WHERE COALESCE(m.administrator,0)=0 ORDER BY u.created DESC""")
@@ -140,6 +171,7 @@ def setup(app, db, require, account, limit, require_demo):
             if item['day'] != int(time.time()) // 86400:
                 item['calls'] = 0
         return dict(
+            operations=operations(),
             users=users,
             jobs=jobs,
             providers=providers,
@@ -162,7 +194,7 @@ def setup(app, db, require, account, limit, require_demo):
             app.config['PUBLIC_URL'].startswith('https://')
             and os.getenv('STRIPE_SECRET_KEY')
             and os.getenv('STRIPE_WEBHOOK_SECRET')
-            and os.getenv('STRIPE_PRICE_' + role.upper())
+            and prices(role)
         )
 
     @app.get('/api/hub')
@@ -176,6 +208,7 @@ def setup(app, db, require, account, limit, require_demo):
             twoFactor=bool(p['totp']),
             billing=billing_ready(user['role']),
             subscribed=bool(p['subscription']),
+            checkout=list(prices(user['role'])) if billing_ready(user['role']) else [],
         )
         if user['role'] == 'admin':
             return jsonify(profile=profile, admin=admin_view())
@@ -184,7 +217,7 @@ def setup(app, db, require, account, limit, require_demo):
             profile=profile,
             tickets=rows('SELECT * FROM tickets WHERE author=? ORDER BY created DESC', uid),
             limits={
-                k: v
+                k: (v[0], quota(k, profile['plan']) if profile['plan']!='Free' else v[1])
                 for k, v in CAPS.items()
                 if k
                 in (
@@ -215,6 +248,8 @@ def setup(app, db, require, account, limit, require_demo):
             + ' ORDER BY e.id DESC LIMIT 60',
             uid,
         )
+        data["tiers"] = {tier: {feature:quota(feature,tier) for feature in data["limits"]}
+                         for tier in ("Free", *TIERS[user["role"]], "Premium")}
         if recruiting:
             data['team'] = rows(
                 'SELECT u.name,u.email FROM teammates t JOIN users u ON u.id=t.colleague WHERE t.owner=?', uid
@@ -260,6 +295,9 @@ def setup(app, db, require, account, limit, require_demo):
                     now()[:10],
                 )
             }
+            data['versions'] = rows('SELECT * FROM review_history WHERE owner=? ORDER BY created DESC LIMIT 10', uid)
+            for item in data['versions']:
+                item['criteria'] = json.loads(item['criteria'])
             history = rows('SELECT * FROM past_reviews WHERE user_id=?', uid)
             if history:
                 data['previous'] = history[0]
@@ -349,6 +387,9 @@ def setup(app, db, require, account, limit, require_demo):
                 if action == 'plan':
                     if member(db(), uid)['subscription']:
                         raise Error('Manage this subscription through billing.')
+                    tier = values.get("tier", "Premium")
+                    if tier not in ("Premium", *TIERS[target["role"]]):
+                        raise Error("Choose a plan for this account type.")
                     expiry = field(values, 'until', 10) or None
                     if flag and expiry:
                         try:
@@ -357,7 +398,7 @@ def setup(app, db, require, account, limit, require_demo):
                             raise Error('Check the expiration date.')
                     db().execute(
                         'UPDATE members SET plan=?,plan_until=? WHERE user_id=?',
-                        ('Premium' if flag else 'Free', expiry if flag else None, uid),
+                        (tier if flag else 'Free', expiry if flag else None, uid),
                     )
                 else:
                     if action == 'approved' and (
@@ -581,7 +622,7 @@ def setup(app, db, require, account, limit, require_demo):
         else:
             require_demo()
         uid = user['id'] if user else None
-        limit('tools-' + tool, uid or request.remote_addr, 60 if uid else 30, 600)
+        limit('tools-' + tool, uid or request.remote_addr, (120 if tool == 'bulk' else 60) if uid else 30, 600)
 
         def count(feature):
             if uid:
@@ -658,7 +699,7 @@ def setup(app, db, require, account, limit, require_demo):
                     dict(id=field(job, 'id', 60), score=score or 0, matched=matched, missing=missing)
                 )
             return jsonify(results=sorted(results, key=lambda i: -i['score']))
-        if tool in ('documents', 'pdf'):
+        if tool in ('documents', 'pdf', 'docx'):
             details = {
                 k: field(v, k, n)
                 for k, n in dict(
@@ -683,6 +724,10 @@ def setup(app, db, require, account, limit, require_demo):
             kind = 'resume' if v.get('kind') == 'resume' else 'cover'
             if kind == 'cover' and v.get('cover'):
                 draft['cover'] = need(v, 'cover', 10000)
+            if tool == 'docx':
+                return send_file(career.render_docx(draft,kind,field(v,'theme')),
+                    mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                    as_attachment=True, download_name='SmartHire-' + kind + '.docx')
             return send_file(
                 career.render_pdf(draft, kind, field(v, 'theme')),
                 mimetype='application/pdf',
@@ -714,6 +759,10 @@ def setup(app, db, require, account, limit, require_demo):
                     api_key=os.environ['STRIPE_SECRET_KEY'], customer=p['customer'], return_url=base
                 )
             else:
+                tier = field(body(), 'tier', 30) or 'Premium'
+                selected = prices(user['role']).get(tier)
+                if not selected:
+                    raise Error('This checkout is not available.', 409)
                 result = stripe.checkout.Session.create(
                     api_key=os.environ['STRIPE_SECRET_KEY'],
                     mode='subscription',
@@ -722,7 +771,7 @@ def setup(app, db, require, account, limit, require_demo):
                     client_reference_id=uid,
                     customer_email=user['email'],
                     subscription_data={'metadata': {'user': uid}},
-                    line_items=[{'price': os.environ['STRIPE_PRICE_' + user['role'].upper()], 'quantity': 1}],
+                    line_items=[{'price': selected, 'quantity': 1}],
                     idempotency_key='smart-' + uid + '-' + str(int(time.time()) // 900),
                 )
         except stripe.StripeError:
@@ -763,8 +812,10 @@ def setup(app, db, require, account, limit, require_demo):
             user = db().execute('SELECT * FROM users WHERE id=?', (uid,)).fetchone()
             if not user:
                 return '', 204
-            expected = os.getenv('STRIPE_PRICE_' + user['role'].upper())
-            if not expected or not any(line.price.id == expected for line in sub['items'].data):
+            choices = prices(user['role'])
+            tier = next((name for name, price in choices.items()
+                         if any(line.price.id == price for line in sub['items'].data)), None)
+            if not tier and not (member(db(),uid)['subscription']==sub.id and sub.status=='canceled'):
                 return '', 204
             if member(db(), uid)['subscription'] not in (sub.id, None):
                 return '', 204
@@ -772,7 +823,7 @@ def setup(app, db, require, account, limit, require_demo):
             db().execute(
                 'UPDATE members SET plan=?,plan_until=NULL,subscription=?,customer=? WHERE user_id=?',
                 (
-                    'Premium' if active else 'Free',
+                    tier if active else 'Free',
                     None if sub.status in ('canceled', 'incomplete_expired') else sub.id,
                     sub.customer,
                     uid,

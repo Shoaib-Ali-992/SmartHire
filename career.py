@@ -318,3 +318,33 @@ def evaluate(question, answer, topic):
         outline='The challenge was [context]. I chose [action] because [reason]. I verified [outcome] using [evidence].',
         follow=follow,
     )
+
+def render_docx(data, kind, theme):
+    """Build an editable, single-column Word file without embedded links or macros."""
+    from zipfile import ZipFile, ZIP_DEFLATED
+    color = {'Classic': '1F2937', 'Forest': '11664E'}.get(theme, '5032B7')
+    parts = data['resume'] if kind == 'resume' else [(data['cover'], 'text')]
+    paragraphs = []
+    for value, style in parts:
+        size = {'name': 38, 'h': 26, 'contact': 20}.get(style, 22)
+        attrs = f'<w:b/><w:color w:val="{color}"/>' if style in ('name', 'h') else ''
+        for line in value.splitlines():
+            safe = escape(re.sub('[\\x00-\\x08\\x0b-\\x1f]', '', line))
+            paragraphs.append(f'<w:p><w:pPr><w:spacing w:after="130"/></w:pPr><w:r>'
+                              f'<w:rPr>{attrs}<w:sz w:val="{size}"/></w:rPr>'
+                              f'<w:t xml:space="preserve">{safe}</w:t></w:r></w:p>')
+    out = io.BytesIO()
+    with ZipFile(out, 'w', ZIP_DEFLATED) as doc:
+        doc.writestr('[Content_Types].xml',
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        doc.writestr('_rels/.rels',
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+        doc.writestr('word/document.xml',
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+            + ''.join(paragraphs) + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>')
+    out.seek(0)
+    return out

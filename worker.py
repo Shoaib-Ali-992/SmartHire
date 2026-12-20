@@ -1,6 +1,7 @@
 """Poll the database for resume processing and optional email delivery."""
 
 import argparse
+import review_jobs
 import ai_records, ai_providers
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
@@ -260,6 +261,7 @@ def dispatch_mail(mail):
 def expire_resumes(conn, days):
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
     with write(conn):
+        conn.execute("DELETE FROM review_history WHERE created<?", (cutoff,))
         conn.execute("DELETE FROM past_reviews WHERE created<?", (cutoff,))
         conn.execute("DELETE FROM bulk_review WHERE created<?", (cutoff,))
         conn.execute("DELETE FROM private_resumes WHERE uploaded<?", (cutoff,))
@@ -290,11 +292,17 @@ def main():
     LOG.info("SmartHire worker started. Email delivery %s.", "enabled" if smtp_enabled else "disabled")
     while True:
         with closing(connect(path)) as conn:
+            conn.execute("""INSERT INTO worker_health VALUES ('main',?) ON CONFLICT(id)
+                         DO UPDATE SET updated=excluded.updated""", (int(time.time()),))
             work_found = screen_one(conn)
             work_found = review_one(conn) or work_found
             work_found = answer_one(conn) or work_found
+            work_found = review_jobs.process(conn) or work_found
             current = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
             if current != last_maintenance:
+                with write(conn):
+                    conn.execute("DELETE FROM login_sessions WHERE expires<=?", (int(time.time()),))
+                    conn.execute("DELETE FROM api_meter WHERE period<?", ((current-timedelta(days=31)).date().isoformat(),))
                 daily_backup(conn, path)
                 if retention_days > 0:
                     expire_resumes(conn, retention_days)
