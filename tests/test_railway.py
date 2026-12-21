@@ -71,6 +71,26 @@ class Railway(unittest.TestCase):
             self.assertEqual(worker["BREVO_API_KEY"],key)
             self.assertNotIn("SH_SECRET_KEY",worker)
 
+    def test_mail_errors_do_not_log_response_details(self):
+        import io
+        from contextlib import redirect_stdout
+        from railway_start import verified_sender
+        key = secrets.token_hex(36)
+        with patch("requests.Session.get") as get:
+            get.return_value.status_code=401
+            for message, label in [
+                ("Access from an unrecognised IP address", "IP authorization required"),
+                ("Key not found","key rejected"),
+                ("Insufficient permissions","sender permission required"),
+                ("Unclassified","authentication failed")
+            ]:
+                get.return_value.json.return_value={"message":message+" "+key}
+                output=io.StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(verified_sender(key),"")
+                self.assertIn(label,output.getvalue())
+                self.assertNotIn(key,output.getvalue())
+
     def test_no_untrusted_fallback(self):
         for override in [
             {"RAILWAY_PUBLIC_DOMAIN": ""},

@@ -7,6 +7,29 @@ import re
 from hosted import supervise
 
 
+def mail_problem(response):
+    # Return allowlisted categories only. Never log Brevo payloads or request headers.
+    if response.status_code == 429:
+        return "rate limited"
+    try:
+        problem = response.json()
+    except ValueError:
+        return "no diagnostic"
+    if not isinstance(problem, dict):
+        return "no diagnostic"
+    message = str(problem.get("message", "")).lower()
+    if re.search(r"\bip(?:s)?\b|ip.address|authorized_ips|unrecognised|unrecognized", message):
+        return "IP authorization required"
+    if "key" in message and any(term in message for term in
+                                ("invalid", "not found", "missing", "expired", "deactivated", "disabled")):
+        return "key rejected"
+    if any(term in message for term in ("permission", "scope", "access denied", "privilege")):
+        return "sender permission required"
+    if "account" in message and any(term in message for term in ("activated","blocked","suspended")):
+        return "account approval required"
+    return "authentication failed" if response.status_code in (401,403) else "no diagnostic"
+
+
 def verified_sender(key):
     """Allow automatic setup only when Brevo has exactly one active sender."""
     import requests
@@ -16,7 +39,7 @@ def verified_sender(key):
             response = http.get("https://api.brevo.com/v3/senders",
                                 headers={"api-key":key}, timeout=(3,6), allow_redirects=False)
             if response.status_code != 200:
-                print(f"Email setup: sender check returned HTTP {response.status_code}", flush=True)
+                print(f"Email setup: sender check returned HTTP {response.status_code} - {mail_problem(response)}", flush=True)
                 return ""
             senders = response.json()["senders"]
             addresses = {s["email"].strip() for s in senders if s.get("active") is True}
