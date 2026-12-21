@@ -168,7 +168,7 @@ def create_app(overrides=None):
         MAX_FORM_PARTS=20,
         DEMO_ENABLED=os.getenv("SH_DEMO_ENABLED") == "1",
         PREVIEW_EMBED=os.getenv("SH_PREVIEW_EMBED") == "1",
-        RECOVERY_MAIL=bool(os.getenv("BREVO_API_KEY") and os.getenv("SMTP_FROM")),
+        RECOVERY_MAIL=bool((os.getenv("BREVO_API_KEY") or os.getenv("SH_RECOVERY_MAIL") == "1") and os.getenv("SMTP_FROM")),
         RECRUITER_INVITE=os.getenv("SH_RECRUITER_INVITE", ""),
         MAIL_ENABLED=bool(os.getenv("SMTP_HOST") and os.getenv("SMTP_FROM")),
         PUBLIC_URL=os.getenv("SH_PUBLIC_URL", "").rstrip("/"),

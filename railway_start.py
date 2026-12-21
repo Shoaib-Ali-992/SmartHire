@@ -7,6 +7,30 @@ import re
 from hosted import supervise
 
 
+def verified_sender(key):
+    """Allow automatic setup only when Brevo has exactly one active sender."""
+    import requests
+    try:
+        with requests.Session() as http:
+            http.trust_env = False
+            response = http.get("https://api.brevo.com/v3/senders",
+                                headers={"api-key":key}, timeout=(3,6), allow_redirects=False)
+            if response.status_code != 200:
+                print(f"Email setup: sender check returned HTTP {response.status_code}", flush=True)
+                return ""
+            senders = response.json()["senders"]
+            addresses = {s["email"].strip() for s in senders if s.get("active") is True}
+            if len(addresses) == 1:
+                email = addresses.pop()
+                if re.fullmatch(r"[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+",email):
+                    print("Email setup: one active sender confirmed",flush=True)
+                    return email
+            print("Email setup: select one verified sender with SMTP_FROM",flush=True)
+    except (requests.RequestException, KeyError, ValueError, TypeError, AttributeError):
+        print("Email setup: sender lookup unavailable",flush=True)
+    return ""
+
+
 def configured(env):
     domain = env.get("RAILWAY_PUBLIC_DOMAIN", "").lower()
     if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.up\.railway\.app", domain):
@@ -25,8 +49,13 @@ def configured(env):
     if not re.fullmatch(r"[1-9][0-9]{3,4}", port) or not 1024 <= int(port) <= 65535:
         raise SystemExit("Choose a valid unprivileged Railway port.")
     optional = {}
-    if env.get("BREVO_API_KEY") and env.get("SMTP_FROM"):
-        optional.update(BREVO_API_KEY=env["BREVO_API_KEY"], SMTP_FROM=env["SMTP_FROM"])
+    credential = (env.get("BREVO_API_KEY") or env.get("barvo") or "").strip()
+    if not env.get("BREVO_API_KEY") and credential and not credential.startswith("xkeysib-"):
+        print("Email setup: check the transactional API key type",flush=True)
+        credential = ""
+    sender = env.get("SMTP_FROM","").strip() or (verified_sender(credential) if credential else "")
+    if credential and sender:
+        optional.update(BREVO_API_KEY=credential, SMTP_FROM=sender)
     elif env.get("SH_ENABLE_SMTP") == "1":
         if not env.get("SMTP_HOST") or not env.get("SMTP_FROM"):
             raise SystemExit("Configure the SMTP host and sender before enabling email.")

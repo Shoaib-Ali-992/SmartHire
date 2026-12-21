@@ -38,6 +38,39 @@ class Railway(unittest.TestCase):
         self.assertEqual(settings["BREVO_API_KEY"],"fictional")
         self.assertNotIn("SMTP_HOST",settings)
 
+    def test_single_sender_and_secret_isolation(self):
+        import io
+        import os
+        import hosted
+        from contextlib import redirect_stdout
+        key = "xkeysib-" + secrets.token_hex(19)
+        sender = dict(active=True, email="fictional@example.test")
+        output = io.StringIO()
+        with patch("requests.Session.get") as get, redirect_stdout(output):
+            get.return_value.status_code=200
+            get.return_value.json.return_value={"senders":[sender,dict(active=False,email="old@example.test")]}
+            settings=configured({**self.env,"barvo":key})
+            self.assertEqual(settings["SMTP_FROM"],sender["email"])
+            self.assertFalse(get.call_args.kwargs["allow_redirects"])
+            self.assertEqual(get.call_args.args[0],"https://api.brevo.com/v3/senders")
+            self.assertNotIn("barvo",settings)
+            for items in ([], [sender,dict(active=True,email="different@example.test")]):
+                get.return_value.json.return_value={"senders":items}
+                self.assertNotIn("BREVO_API_KEY", configured({**self.env,"barvo":key}))
+            get.return_value.status_code=401
+            self.assertNotIn("BREVO_API_KEY",configured({**self.env,"barvo":key}))
+        self.assertNotIn(key,output.getvalue())
+        self.assertNotIn(sender["email"],output.getvalue())
+        with patch.dict(os.environ,settings,clear=True), patch("signal.signal"), patch("subprocess.Popen") as proc:
+            proc.return_value.poll.return_value=0
+            with self.assertRaises(SystemExit):
+                hosted.supervise()
+            web, worker = [call.kwargs["env"] for call in proc.call_args_list]
+            self.assertNotIn(key,web.values())
+            self.assertEqual(web["SH_RECOVERY_MAIL"],"1")
+            self.assertEqual(worker["BREVO_API_KEY"],key)
+            self.assertNotIn("SH_SECRET_KEY",worker)
+
     def test_no_untrusted_fallback(self):
         for override in [
             {"RAILWAY_PUBLIC_DOMAIN": ""},

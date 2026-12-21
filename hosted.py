@@ -42,6 +42,11 @@ def supervise(target="asgi:app", bind="0.0.0.0"):
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
+        # The mail worker alone needs the transactional credential.
+        web_env = os.environ.copy()
+        if web_env.pop("BREVO_API_KEY",None) and web_env.get("SMTP_FROM"):
+            web_env["SH_RECOVERY_MAIL"]="1"
+        web_env.pop("barvo",None)
         children.append(
             subprocess.Popen(
                 [
@@ -57,7 +62,8 @@ def supervise(target="asgi:app", bind="0.0.0.0"):
                     "--no-proxy-headers",
                     "--timeout-graceful-shutdown",
                     "15",
-                ]
+                ],
+                env=web_env,
             )
         )
         # Keep the OAuth server's secrets out of the worker process.
