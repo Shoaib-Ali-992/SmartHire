@@ -29,7 +29,7 @@ class Suite(TestCase):
         self.root = Path(scratch.name)
         self.path = os.environ.get('SH_INTEGRATION_DATABASE') or self.root / 'suite.db'
         self.suffix = uuid4().hex[:10]
-        self.patch = patch.dict(os.environ, SH_FILE_KEY=Fernet.generate_key().decode(), SH_EXTERNAL_AI='0')
+        self.patch = patch.dict(os.environ, SH_FILE_KEY=Fernet.generate_key().decode(), SH_EXTERNAL_AI='0',SH_API_ONLY_REVIEWS='0')
         self.patch.start()
         self.addCleanup(self.patch.stop)
         self.app = create_app(

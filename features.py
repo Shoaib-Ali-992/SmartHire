@@ -18,7 +18,8 @@ import account_access as access
 import resume_studio as studio
 from db import write, json_text, application_event
 from identity import member
-from storage import unlock
+from storage import unlock, protect
+import evidence_review
 from screening import analyze_text, extract_text, ResumeError, find_evidence
 
 CAPS = {
@@ -304,7 +305,11 @@ def setup(app, db, require, account, limit, require_demo):
             )
             data['bulk'] = rows('SELECT * FROM bulk_review WHERE owner=? ORDER BY created DESC', uid)
             for entry in data['bulk']:
-                entry['result'] = json.loads(entry['result'])
+                saved = json.loads(entry['result'])
+                if 'sealed' in saved:
+                    saved = (dict(matched=[],missing=[],questions=[]) if p['blind'] else
+                             json.loads(unlock(base64.b64decode(saved['sealed']))))
+                entry['result'] = saved
                 if p['blind']:
                     entry['label'] = 'File ' + entry['id'][:8]
             data['blocked'] = [
@@ -676,17 +681,24 @@ def setup(app, db, require, account, limit, require_demo):
                     description='',
                 )
             filename, text = read_resume(user)
-            count('Bulk files')
-            result = analyze_text(text, target, allow_providers=False)
-            summary = {k: result[k] for k in ('matched', 'missing', 'questions', 'score', 'source')}
+            if uid and studio.enabled():
+                summary=evidence_review.bulk(db(),app,user,target,text,request.form,consume)
+                saved=dict(sealed=base64.b64encode(protect(json_text(summary).encode())).decode())
+            else:
+                count('Bulk files')
+                result = analyze_text(text, target, allow_providers=False)
+                summary = {k: result[k] for k in ('matched', 'missing', 'questions', 'score', 'source')}
+                saved=summary
             key = str(uuid4())
             created = now()
             if uid:
                 with write(db()):
                     owned_job(db(), jid, uid)
+                    if studio.enabled() and member(db(),uid)['blind']:
+                        raise Error('Blind screening is active.',409)
                     db().execute(
                         'INSERT INTO bulk_review VALUES(?,?,?,?,?,?)',
-                        (key, uid, jid, filename, json_text(summary), created),
+                        (key, uid, jid, filename, json_text(saved), created),
                     )
                     if member(db(), uid)['blind']:
                         filename = 'File ' + key[:8]

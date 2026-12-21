@@ -463,9 +463,6 @@ async function submitAuth(form) {
 
 async function startWorkspace() {
   if (!sessionInfo.user.verified) { renderVerification(); return; }
-  let connect=new URLSearchParams(location.search).get('connect');
-  try {connect=connect||sessionStorage.getItem('ai-connect');sessionStorage.removeItem('ai-connect');} catch {}
-  if(connect){location.replace('/oauth/authorize?resume='+encodeURIComponent(connect));return;}
   await refreshWorkspace();
   if (leaving) return;
   role = sessionInfo.user.role;
@@ -517,8 +514,6 @@ async function startWorkspace() {
 async function bootstrap() {
   try {
     sessionInfo = await api('/session');
-    const requestId=new URLSearchParams(location.search).get('connect');
-    if(requestId&&location.pathname==='/signin'){try {sessionStorage.setItem('ai-connect',requestId);} catch {}}
     const link = new URLSearchParams(location.hash.slice(1));
     if(!sessionInfo.user && /^SH-[A-Z2-7]{13}$/i.test(link.get('ref')||'')){
       promoCode=link.get('ref').toUpperCase();
@@ -569,7 +564,9 @@ async function finishMutation(path, options, message, after) {
 
 function processingBadge(candidate) {
   if (candidate.processing === 'Needs attention') return '<span class="status on-hold">Manual review</span>';
-  if (candidate.score === null) return '<span class="status">Processing</span>';
+  if (candidate.evidenceReviewed) return '<span class="status">Evidence available</span>';
+  if (candidate.score == null && candidate.processing === 'Ready') return '<span class="status">Ready for review</span>';
+  if (candidate.score == null) return '<span class="status">Processing</span>';
   return scoreBadge(candidate.score);
 }
 
@@ -787,7 +784,7 @@ function overview() {
   const metrics = [
     ['Open roles', open, 'briefcase', 'purple', 'Across the workspace'],
     ['Applications', candidates.length, 'people', 'blue', `<strong>${pending} <span>awaiting review</span></strong>`],
-    ['Average match', average === null ? '—' : average + '%', 'stars', 'orange', `${scored.length} / ${candidates.length} <span>applications scored</span>`],
+    sessionInfo.apiOnly && !demo ? ['Ready for review', candidates.filter(c=>c.processing==='Ready'&&c.status==='In review'&&c.canDownload).length,'file-earmark-text','orange','Readable files awaiting review'] : ['Average match', average === null ? '—' : average + '%', 'stars', 'orange', `${scored.length} / ${candidates.length} <span>applications scored</span>`],
     ['Shortlisted', shortlisted, 'person-check', 'mint', 'Ready for interview prep'],
   ];
   const nextMeeting = upcomingInterviews(candidates)[0];
@@ -849,7 +846,7 @@ function overview() {
       ${candidateTable(candidates.slice(0, 5), false)}
       </section></div>
       <div class="col-lg-4"><section class="panel">
-        ${panelHead('Applications per role', 'Select a role to open its ranked list.')}
+        ${panelHead('Applications per role', 'Select a role to review its applications.')}
         ${applicationsPerRole()}
       </section></div>
     </div>`;
@@ -871,7 +868,7 @@ function skillsChart(candidates) {
     for (const skill of candidate.skills) counts.set(skill, (counts.get(skill) || 0) + 1);
   }
   const top = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5);
-  if (!top.length) return empty('No skills yet', 'Skills will appear after applications are scored.', 'bar-chart');
+  if (!top.length) return empty('No skills yet', 'Skills appear after you review a resume.', 'bar-chart');
   return `<div class="skill-list">${top.map(([name, count]) => `
     <div><div class="skill-title"><span>${escapeHtml(name)}</span><strong>${count}</strong></div>
     <div class="track" aria-hidden="true"><i style="width:${(count / top[0][1]) * 100}%"></i></div></div>`).join('')}</div>`;
@@ -955,7 +952,7 @@ function drawChart() {
 function candidateTable(candidates, showExperience) {
   if (!candidates.length) return empty('No candidates found', 'Adjust the filters or check back for new applications.', 'people');
   return `<div class="table-scroll candidate-list" tabindex="0" aria-label="Candidate list"><table>
-    <thead><tr><th scope="col">Candidate</th><th scope="col">Job role</th><th scope="col">Match score</th>
+    <thead><tr><th scope="col">Candidate</th><th scope="col">Job role</th><th scope="col">Resume review</th>
     ${showExperience ? '<th scope="col">Experience</th>' : ''}<th scope="col">Status</th><th scope="col">Applied</th><th scope="col"><span>Details</span></th></tr></thead>
     <tbody>${candidates.map(candidate => {
       const job = getJob(candidate.jobId);
@@ -963,7 +960,7 @@ function candidateTable(candidates, showExperience) {
         <td><button type="button" class="person" data-action="candidate" data-id="${candidate.id}">
           <span class="avatar ${candidate.tone}" aria-hidden="true">${escapeHtml(initials(candidate.name))}</span><span class="person-name">${escapeHtml(candidate.name)}</span>
         </button></td>
-        <td>${escapeHtml(job?.title || candidate.jobTitle || 'Deleted role')}</td><td><span class="cell-label">Match score</span>${processingBadge(candidate)}</td>
+        <td>${escapeHtml(job?.title || candidate.jobTitle || 'Deleted role')}</td><td><span class="cell-label">Resume review</span>${processingBadge(candidate)}</td>
         ${showExperience ? `<td><span class="cell-label">Experience</span>${candidate.experience === null ? 'Unreported' : candidate.experience + (candidate.sample ? ' yrs' : ' yrs reported')}</td>` : ''}
         <td><span class="cell-label">Status</span>${statusBadge(candidate.status)}</td><td><span class="cell-label">Applied</span>${dateLabel(candidate.applied)}</td>
         <td><button type="button" class="icon-button row-action" data-action="candidate" data-id="${candidate.id}" aria-label="Review ${escapeHtml(candidate.name)}">${icon('arrow-up-right')}</button></td>
@@ -984,7 +981,7 @@ function visibleCandidates() {
     (!filters.experience || (candidate.experience !== null && candidate.experience >= Number(filters.experience))) &&
     (!filters.from || candidate.applied.slice(0, 10) >= filters.from) &&
     (!filters.to || candidate.applied.slice(0, 10) <= filters.to)
-  ).sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || sortNewest(a, b));
+  ).sort(sessionInfo.apiOnly && !demo ? sortNewest : (a, b) => (b.score ?? -1) - (a.score ?? -1) || sortNewest(a, b));
 }
 
 function extraFilterCount() {
@@ -993,7 +990,7 @@ function extraFilterCount() {
 
 function candidatesPage() {
   return `
-    ${pageHeading('Candidates', 'Ranked by role-specific match score. Review the evidence before updating a decision.', '<a class="btn secondary" href="#compare">Compare resumes</a>')}
+    ${pageHeading('Candidates', 'Open a resume to check job evidence and prepare interview questions.', '<a class="btn secondary" href="#compare">Compare resumes</a>')}
     <div class="panel filter-panel">
       <label>Search candidates<input data-filter="name" type="search" placeholder="Name or job role" value="${escapeHtml(filters.name)}"></label>
       <label>Job posting<select data-filter="job">${option('', 'All roles', filters.job)}${state.jobs.map(job => option(job.id, job.title, filters.job)).join('')}</select></label>
@@ -1001,7 +998,7 @@ function candidatesPage() {
       <details class="extra-filters" ${extraFilterCount() ? 'open' : ''}>
       <summary>More filters <span data-extra-count>${extraFilterCount() || ''}</span></summary>
       <div><label>Hiring stage<select data-filter="stage">${option('', 'All stages', filters.stage)}${hiringStages.map(value => option(value,value,filters.stage)).join('')}</select></label>
-      <label>Minimum score<input data-filter="score" type="number" min="0" max="100" placeholder="0–100" value="${escapeHtml(filters.score)}"></label>
+      ${sessionInfo.apiOnly&&!demo?'':`<label>Minimum score<input data-filter="score" type="number" min="0" max="100" placeholder="0–100" value="${escapeHtml(filters.score)}"></label>`}
       <label>Matched skill<input data-filter="skill" type="search" placeholder="e.g. Python" value="${escapeHtml(filters.skill)}"></label>
       <label>Minimum experience<input data-filter="experience" type="number" min="0" max="70" placeholder="Years" value="${escapeHtml(filters.experience)}"></label>
       <label>Applied from (UTC)<input data-filter="from" type="date" value="${escapeHtml(filters.from)}"></label>
@@ -1010,7 +1007,7 @@ function candidatesPage() {
       <div class="actions">${button('Clear filters', 'clear-filters', 'x-lg')}</div>
     </div>
     <section class="panel table-panel">
-      ${panelHead('Ranked applications', '', `<div class="actions">${button('Export CSV', 'csv', 'download')}${button('Download PDF', 'pdf', 'file-earmark-pdf')}</div>`)}
+      ${panelHead('Applications', '', `<div class="actions">${button('Export CSV', 'csv', 'download')}${button('Download PDF', 'pdf', 'file-earmark-pdf')}</div>`)}
       <div id="filtered-list">${candidateTable(visibleCandidates(), true)}</div>
     </section>`;
 }
@@ -1062,18 +1059,18 @@ function jobCard(job, isApplicant) {
 }
 
 function interviews() {
-  const ready = state.candidates.filter(c => c.score != null).sort((a,b) =>
+  const ready = state.candidates.filter(c => c.processing==='Ready' && c.canDownload || c.score != null).sort((a,b) =>
     Number(b.status === 'Shortlisted') - Number(a.status === 'Shortlisted') || sortNewest(a,b));
   return `
     ${pageHeading('Interview preparation', 'Open a guide for any screened application. Shortlisted candidates appear first.')}
     <section class="panel interview-list">
-      ${panelHead('Candidate guides', 'Core questions, tailored follow-ups and a downloadable scorecard.')}
+      ${panelHead('Candidate guides', 'Open an application for evidence, follow-ups and a practical exercise.')}
       ${ready.length ? ready.map(c => `<div class="guide-row">
         <div class="person"><span class="avatar ${c.tone}">${escapeHtml(initials(c.name))}</span>
           <div><button type="button" class="text-button" data-action="candidate" data-id="${c.id}">${escapeHtml(c.name)}</button>
           <small>${escapeHtml(getJob(c.jobId)?.title || c.jobTitle)}</small></div></div>
         <div class="sh-mini">${statusBadge(c.status)}${tool('Schedule & notes','workflow','calendar3','text-button',c.id)}</div>
-        <div class="sh-stack">${state.hub.meetings?.[c.id]?'<small>'+escapeHtml(state.hub.meetings[c.id].stage)+(state.hub.meetings[c.id].link?' · '+dateLabel(state.hub.meetings[c.id].start_at,true):'')+'</small>':''}${button('Interview guide','open-interview','chat-square-text','secondary',c.id)}</div>
+        <div class="sh-stack">${state.hub.meetings?.[c.id]?'<small>'+escapeHtml(state.hub.meetings[c.id].stage)+(state.hub.meetings[c.id].link?' · '+dateLabel(state.hub.meetings[c.id].start_at,true):'')+'</small>':''}${button(c.score==null?'Open review':'Interview guide',c.score==null?'candidate':'open-interview','chat-square-text','secondary',c.id)}</div>
       </div>`).join('') : empty('No screened applications yet', 'Guides will appear after a readable resume is processed.', 'chat-square-text')}
     </section>`;
 }
@@ -1208,7 +1205,7 @@ async function candidateDialog(id) {
       ${questions.map((question, index) => `<li><strong>${['Technical', 'Role scenario', 'Behavioral'][index]}</strong> ${escapeHtml(question)}</li>`).join('')}
     </ol></section>` : '';
   const evidence = Object.entries(candidate.evidence || {}).filter(([, excerpt]) => excerpt);
-  const analysis = candidate.score == null ? `<section class="feedback" aria-live="polite">
+  const analysis = candidate.score == null && candidate.processing==='Ready' ? '' : candidate.score == null ? `<section class="feedback" aria-live="polite">
     <h3>${candidate.processing === 'Needs attention' ? 'Manual review needed' : 'Resume processing'}</h3>
     <p>${escapeHtml(candidate.issue || 'SmartHire is extracting text and checking the required skills.')}</p>
   </section>` : `
@@ -1242,7 +1239,7 @@ async function candidateDialog(id) {
         <h3>Examples to verify</h3><p>Local AI selected these excerpts. Confirm the context with the candidate.</p>
         <ul>${candidate.insights.highlights.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>
       </section>` : ''}
-      ${candidate.canDownload && !state.hub.profile.blind ? reviewChatPanel('application', id) : ''}
+      ${candidate.canDownload && candidate.processing==='Ready' && !state.hub.profile.blind ? reviewChatPanel('application', id) : ''}
       ${preparation}
       <section><h3>Review decision</h3>
         <label class="field">Application status<select id="decision" data-id="${id}">${statuses.map(status => option(status, status, candidate.status)).join('')}</select></label>
@@ -1283,7 +1280,7 @@ function resumePicker() {
       <input name="resume" required type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         aria-describedby="resume-hint">
     </label>
-    <p id="resume-hint">Drop a PDF or DOCX here · Maximum 5 MB</p>
+    <p id="resume-hint">Drop a PDF or DOCX here · Maximum 5 MB. The recruiter may use a third-party AI provider to review filtered text.</p>
   </div>`;
 }
 
@@ -1305,7 +1302,7 @@ function applyDialog(id) {
         ${applicationResumePicker()}
         ${demo ? button('Use sample resume', 'sample-resume', 'file-earmark-pdf') : ''}
         <p>${demo ? 'Use a fictional resume. The demo keeps your results in this tab until you exit.' :
-          'The recruiter for this job can access your resume.' +
+          'The recruiter can read your resume and may use a third-party AI provider to review filtered text. Filtering may leave identifying details.' +
           (sessionInfo.aiEnabled ? ' Selected sections with contact details removed may be processed by an external AI provider.' : '')}</p>
         <p class="form-error" role="alert" hidden></p>
       </div>

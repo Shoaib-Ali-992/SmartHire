@@ -35,23 +35,22 @@ def setup_terminal(database, hostname):
         if not unused(conn):
             raise SystemExit("Already configured. Sign in at https://" + hostname + "/signin")
         print("SmartHire pilot • Use fictional records only. Paid AI is disabled.")
-        print("This enables the ChatGPT endpoint and pending queue. Linking is separate.")
-        print("Use a unique SmartHire password. Do not enter your GitHub or ChatGPT password.")
+        print("Create the first administrator and configure API access in Settings.")
+        print("Use a unique SmartHire password. Do not enter your other accounts’ password.")
         try:
             email = input("Administrator email: ")
             with warnings.catch_warnings():
                 warnings.simplefilter("error", getpass.GetPassWarning)
                 password = getpass.getpass("New password (12 to 128 characters): ")
                 confirm = getpass.getpass("Confirm password: ")
-            if not create_first_admin(conn, email, password, confirm, chatgpt=True):
+            if not create_first_admin(conn, email, password, confirm):
                 raise SystemExit("Setup already completed.")
         except ValueError:
             raise SystemExit("Use a valid email and matching passwords of 12 to 128 characters.")
         except (getpass.GetPassWarning, KeyboardInterrupt, EOFError):
             raise SystemExit("Setup cancelled. Use a private terminal with hidden password input.")
     print("Administrator created. Sign in at https://" + hostname + "/signin")
-    print("MCP address: https://" + hostname + "/mcp")
-    print("Link a separate applicant or recruiter account in ChatGPT. Keep all codes private.")
+    print("Configure an API in Settings. Keep credentials private.")
 
 
 def main():
@@ -85,9 +84,8 @@ def main():
         print("One-time setup", f"https://{hostname}/setup")
         print("Operator code", config["SH_SETUP_CODE"])
         print("Recruiter invitation", config["SH_RECRUITER_INVITE"])
-        print("MCP address", f"https://{hostname}/mcp")
         print(
-            "Only make port 3000 public when you are ready to test with ChatGPT. Stop the Codespace afterwards."
+            "Only make port 3000 public when you are ready to share this app. Stop the Codespace afterwards."
         )
         return
     # Do not pass GitHub credentials or any other provider keys to the public app.

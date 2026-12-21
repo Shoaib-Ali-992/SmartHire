@@ -25,6 +25,7 @@ function workspaceControls(data) {
       <div class="coach-selects">${rate('Input USD / 1M tokens','inputPrice',w?.input_price)}
         ${rate('Output USD / 1M tokens','outputPrice',w?.output_price)}</div>
       <small>Limits count attempts, including tests and failed calls. Rates are optional estimates. Set a spending cap with your provider.</small>
+      ${check('allowHiring','Also fund recruiter reviews of submitted resumes under these limits.',!!data.workspace.hiring)}
       ${password()}${check('acceptCosts','I authorize processing for consenting applicants and accept possible provider charges.',false)}
       <p class="form-error" role="alert" hidden></p>
       <button type="submit" class="btn primary">Enable workspace reports</button>
@@ -38,15 +39,15 @@ function workspaceControls(data) {
     </div>`:'';
   return `<section class="panel sh-card pa-settings shared-control">
     <div class="release-row"><h2>Workspace resume reviews</h2><strong>${w&&available?'Enabled':'Off'}</strong></div>
-    <p>${w?e(options[w.provider])+' · '+e(w.model)+' · '+w.per_user+' attempts per person per day':
-    'Local checklists work without a key. Offer optional reports using one workspace account. Each upload needs the applicant’s permission.'}</p>
+    <p>${w?e(options[w.provider])+' · '+e(w.model)+' · '+w.per_user+' attempts per person per day · Recruiter reviews '+(data.workspace.hiring?'on':'off'):
+    'Offer optional reports using one workspace account. Each upload needs the applicant’s permission.'}</p>
     ${usage}${edit}${manage}</section>`;
 }
 for (const action of ['enable','test','remove']) {
   formHandlers['workspace-'+action]=async(d,revision,form)=>{
     const body={action,revision,password:d.password,acceptCosts:d.acceptCosts==='on'};
     if (action==='enable') {
-      Object.assign(body,{provider:d.service,key:d.credential.trim(),model:d.model===modelManual?d.customModel.trim():d.model,
+      Object.assign(body,{allowHiring:d.allowHiring==='on',provider:d.service,key:d.credential.trim(),model:d.model===modelManual?d.customModel.trim():d.model,
         daily:d.daily,monthly:d.monthly,perUser:d.perUser,inputPrice:d.inputPrice,outputPrice:d.outputPrice});
       form.elements.credential.value='';
       delete form.dataset.lookup;

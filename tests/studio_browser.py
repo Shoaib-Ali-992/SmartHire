@@ -58,6 +58,7 @@ def check(page, base, fixture):
     find('.studio-gauge').wait_for(timeout=16000)
     assert find('.studio-gauge strong').text_content()=='36/100'
     assert find('.studio-criterion').count()==5
+    assert find('.brief-grid article').count()==3
     layout('review')
     page.click('[data-tool=language]')
     page.click('[data-tool=theme]')

@@ -110,7 +110,9 @@ function studioReport(candidate) {
   if(page==='interview') return tabs+`<section class="panel studio-sheet"><div class="release-row"><h2>Interview preparation</h2>
     ${tool('Practice questions','plan-practice','mic','btn primary')}</div>
     ${r.practice.map((q,i)=>`<article class="studio-item"><h3 dir="auto">${i+1}. ${e(q.question)}</h3>
-    <strong>Answer outline</strong><p dir="auto">${e(q.outline)}</p><strong>Follow-up</strong><p dir="auto">${e(q.follow_up)}</p></article>`).join('')}</section>`;
+    ${q.focus?`<p class="brief-label" dir="auto">${e(q.focus)}</p>`:''}
+    <strong>Answer outline</strong><p dir="auto">${e(q.outline)}</p><strong>Follow-up</strong><p dir="auto">${e(q.follow_up)}</p>
+    ${q.pitfall?`<div class="studio-before"><strong>${accountText('Avoid','احتیاط')}</strong><p dir="auto">${e(q.pitfall)}</p></div>`:''}</article>`).join('')}</section>`;
   if(page==='ats'){
     const a=candidate.ats;
     return tabs+`<div class="studio-columns"><section class="panel studio-sheet"><h2>File readability</h2>
@@ -130,6 +132,7 @@ function studioReport(candidate) {
       <h2 dir="auto">${e(candidate.jobTitle)}</h2><p dir="auto">${e(r.assessment)}</p>
       <div class="actions">${useDraft}${tool('Change target','studio-target','arrow-repeat','btn secondary')}</div></div>
   </section>
+  ${premiumOverview(r)}
   <div class="studio-columns">
     <section class="panel studio-sheet"><h2>Priority edits</h2>
     ${r.changes.map((x,i)=>`<article class="studio-item">
@@ -327,4 +330,19 @@ toolHandlers['studio-export']=async(which)=>{
   if(!response.ok)throw Error((await response.json()).error);
   saveReport(await response.blob(),'SmartHire-'+kind+'.'+format);
 };
+
+
+function premiumOverview(r){
+  if(!r.priorities?.length)return '';
+  return `<section class="panel studio-sheet brief">
+    <h2>${accountText('Your next three edits','اگلی تین اہم تبدیلیاں')}</h2>
+    <div class="brief-grid">${r.priorities.map((p,i)=>`<article>
+      <span class="brief-label">0${i+1}</span><h3 dir="auto">${e(p.area)}</h3>
+      <strong dir="auto">${e(p.action)}</strong><p dir="auto">${e(p.why)}</p>
+      <div class="brief-check">${icon('check2-circle')} <span dir="auto">${e(p.check)}</span></div>
+    </article>`).join('')}</div>
+    <h3>${accountText('Evidence worth keeping','برقرار رکھنے کے قابل شواہد')}</h3>
+    ${r.strengths.map(x=>`<blockquote translate="no" dir="auto">${e(x.quote)}</blockquote><p dir="auto">${e(x.why)}</p>`).join('')}
+  </section>`;
+}
 

@@ -228,20 +228,8 @@ def create_app(overrides=None):
         )
         if request.path.startswith(("/api/", "/auth/")) or request.path in ("/", "/demo", "/signin"):
             response.headers["Cache-Control"] = "no-store"
-        if request.path.startswith(("/oauth/", "/.well-known/")) or request.path == "/signin":
-            response.headers["Cache-Control"] = "no-store"
+        if request.path == "/signin":
             response.headers["Referrer-Policy"] = "no-referrer"
-            if request.path == "/oauth/authorize":
-                import muse_bridge
-
-                muse_origin = ""
-                if muse_bridge.configured():
-                    from urllib.parse import urlsplit
-
-                    muse_origin = " https://" + urlsplit(os.environ["SH_MUSE_REDIRECT"]).netloc
-                response.headers["Content-Security-Policy"] = response.headers[
-                    "Content-Security-Policy"
-                ].replace("form-action 'self'", "form-action 'self' https://chatgpt.com" + muse_origin)
         return response
 
     @app.errorhandler(ApiError)
@@ -355,8 +343,6 @@ def create_app(overrides=None):
             "aiEnabled": ai_providers.external(db()),
             "personalAI": bool(user and ai_web.personal.enabled(app)),
             "workspaceAI": workspace_ai.choice(db(),app) if user and user["role"]=="applicant" else None,
-            "chatFirst": ai_providers.preference(db(), "private") == "chatgpt",
-            "chatReview": bool(user and user["role"] != "admin" and ai_web.chat_ready(db(), app)),
             "recruiterSignup": not user,
             "signupOtp": app.config["SIGNUP_OTP"],
             "pendingSignup": signup.status(db(), session.get("signup")) if not user else None,
@@ -672,9 +658,15 @@ def create_app(overrides=None):
             "jobs": [job_json(row) for row in jobs],
             "candidates": [candidate_json(row, not recruiter) for row in candidates],
         }
+        if studio.enabled():
+            for item in data["candidates"]:
+                item.update(score=None,skills=[],missing=[])
         if recruiter and auth.member(db(), user["id"])["blind"]:
             for row in data["candidates"]:
                 row.update(name="Candidate " + row["id"][:8], email=None, canDownload=False)
+        elif recruiter and studio.enabled():
+            import evidence_review
+            evidence_review.annotate(db(),user["id"],data["candidates"])
         if not recruiter:
             data["workspaceAI"] = workspace_ai.choice(db(),app)
             saved = (
@@ -776,8 +768,6 @@ def create_app(overrides=None):
                     raise ApiError("Choose a valid review target.") from error
                 review_id = schedule_review(user["id"], revision, target)
                 review_jobs.schedule(db(), app, user, review_id, request.form)
-                if request.form.get("question", "").strip():
-                    ai_web.prepare_question(db(), app, review_id, request.form)
         return jsonify(revision=revision), 201
 
     def private_resume(user, revision):
@@ -886,8 +876,6 @@ def create_app(overrides=None):
             body = json_body()
             identity = schedule_review(user["id"], str(revision), review_target(body))
             review_jobs.schedule(db(), app, user, identity, body)
-            if body.get("question"):
-                ai_web.prepare_question(db(), app, identity, body)
         return jsonify(id=identity), 202
 
     @app.get("/api/me/reviews/<uuid:review_id>")
@@ -1095,7 +1083,6 @@ def create_app(overrides=None):
                     stamp,
                 ),
             )
-            ai_records.enqueue(db(), identity)
             application_event(db(), identity, "Application submitted", stamp)
             if app.config["MAIL_ENABLED"]:
                 queue_email(
@@ -1123,11 +1110,16 @@ def create_app(overrides=None):
         timeline = [dict(event) for event in events]
         if not timeline or timeline[0]["label"] != "Application submitted":
             timeline.insert(0, {"label": "Application submitted", "occurred": row["applied"]})
+        if studio.enabled():
+            hidden=user["role"]=="recruiter" and auth.member(db(), user["id"])["blind"]
+            return jsonify(profile={},evidence={},feedback=None,insights={},interview=None,
+                           questions=[],coaching=None,source=None,timeline=timeline,
+                           filename="Hidden" if hidden else row["filename"])
         profile = json.loads(row["profile"] or "{}")
         evidence = json.loads(row["evidence"] or "{}")
         questions = json.loads(row["questions"] or "[]")
         coaching = None
-        if user["role"] == "applicant" and row["processing"] == "Ready":
+        if not studio.enabled() and user["role"] == "applicant" and row["processing"] == "Ready":
             if row["coaching"]:
                 coaching = json.loads(row["coaching"])
             else:
@@ -1216,9 +1208,7 @@ def create_app(overrides=None):
                 issue=NULL,coaching=NULL,updated=?,resume_updated=? WHERE id=?""",
                 (filename, kind, protect(data), stamp, stamp, identity),
             )
-            db().execute("DELETE FROM ai_tasks WHERE application_id=?", (identity,))
             db().execute("DELETE FROM ai_results WHERE application_id=?", (identity,))
-            ai_records.enqueue(db(), identity)
             application_event(db(), identity, "Replacement resume uploaded", stamp)
         return jsonify(ok=True), 202
 

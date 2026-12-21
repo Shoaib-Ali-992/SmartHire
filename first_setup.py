@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from flask import redirect, render_template_string, request, session
 
-import ai_oauth
+import re
 import ai_records as records
 from db import write
 from identity import insert_admin
@@ -28,10 +28,8 @@ PAGE = """<!doctype html>
 <label class="field">Administrator email<input type="email" name="email" required maxlength="254" autocomplete="username"></label>
 <label class="field">New password<input type="password" autocomplete="new-password" name="password" required minlength="12" maxlength="128"></label>
 <label class="field">Confirm password<input type="password" autocomplete="new-password" name="confirm" required minlength="12" maxlength="128"></label>
-<label class="sh-check"><input type="checkbox" name="chatgpt" value="yes" checked> Enable the ChatGPT MCP endpoint and queue new applications</label>
-<p>Applicants and recruiters link their own accounts separately. Only a user request in ChatGPT starts a connector review. Local checks continue on this server.</p>
 <button class="btn primary" type="submit">Create administrator</button></form>
-<small>After setup, sign in and enable two-factor authentication in Settings. {% if codespace %}Keep port 3000 private until you are ready to test the connector.{% elif railway %}Your setup code cannot be used again on this database.{% else %}Remove SH_SETUP_CODE from your hosting environment.{% endif %}</small>
+<small>After setup, sign in and enable two-factor authentication in Settings. {% if codespace %}Keep port 3000 private until you are ready to share the app.{% elif railway %}Your setup code cannot be used again on this database.{% else %}Remove SH_SETUP_CODE from your hosting environment.{% endif %}</small>
 </main></body></html>"""
 
 
@@ -42,7 +40,7 @@ def unused(conn):
     )
 
 
-def create_first_admin(conn, email, password, confirm, *, chatgpt):
+def create_first_admin(conn, email, password, confirm):
     """Called only after web operator verification or from a private local terminal."""
     from server import EMAIL, now
 
@@ -59,11 +57,6 @@ def create_first_admin(conn, email, password, confirm, *, chatgpt):
             return False
         uid = insert_admin(conn, email, password, now())
         records.put(conn, "setup_complete", "1")
-        if chatgpt:
-            records.put(conn, "enabled.chatgpt", "1")
-            records.put(conn, "queue", "1")
-            for key in ("private", "application", "interview"):
-                records.put(conn, "route." + key, "chatgpt")
         records.audit(conn, uid, "Completed first administrator setup")
     return True
 
@@ -72,7 +65,10 @@ def setup(app, db, account, limit):
     from server import ApiError
 
     code = os.getenv("SH_SETUP_CODE", "")
-    if len(code) < 32 or not ai_oauth.ready(app):
+    origin = app.config["PUBLIC_URL"].rstrip("/")
+    if (len(code) < 32 or not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?",origin)
+        or not (app.testing or (app.config["SESSION_COOKIE_SECURE"] and not app.config["DEMO_ENABLED"]
+                                and os.getenv("SH_FILE_KEY")))):
         return
 
     @app.before_request
@@ -83,7 +79,7 @@ def setup(app, db, account, limit):
     @app.route("/setup", methods=["GET", "POST"])
     def first_admin():
         if not app.testing and (
-            not request.is_secure or request.host.lower() != urlsplit(ai_oauth.origin(app)).netloc.lower()
+            not request.is_secure or request.host.lower() != urlsplit(origin).netloc.lower()
         ):
             raise ApiError("Use the configured HTTPS address.", 403)
         if account() or not unused(db()):
@@ -114,7 +110,7 @@ def setup(app, db, account, limit):
         try:
             created = create_first_admin(
                 db(), request.form.get("email", ""), request.form.get("password", ""),
-                request.form.get("confirm", ""), chatgpt=request.form.get("chatgpt") == "yes",
+                request.form.get("confirm", ""),
             )
         except ValueError:
             return page("Enter a valid email and matching passwords of 12 to 128 characters.", 400)

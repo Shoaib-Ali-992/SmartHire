@@ -71,6 +71,18 @@ def screen_one(conn):
             "skills": json.loads(task["criteria"]),
         }
     )
+    if resume_studio.enabled():
+        # Receiving an application authorizes file processing only. A recruiter
+        # must explicitly request and pay for a separate provider assessment.
+        with write(conn):
+            updated = conn.execute("""UPDATE applications SET processing='Ready',score=NULL,
+                matched='[]',missing='[]',feedback=NULL,questions='[]',profile=NULL,evidence=NULL,
+                analysis_source='Document received',coaching=NULL,insights=NULL,updated=?,
+                issue=NULL,lease_key=NULL,lease_until=NULL WHERE id=? AND lease_key=?""",
+                (now(),task["id"],lease))
+            if updated.rowcount:
+                application_event(conn,task["id"],"Resume available for review",now())
+        return True
     result = ai_providers.analyze(conn, "application", text, criteria, task["name"], task["email"])
     with write(conn):
         stamp = now()
@@ -155,7 +167,7 @@ def review_one(conn):
 
 
 def answer_one(conn):
-    """Retrieve coaching locally. Never open a ChatGPT session or make an external request."""
+    """Offline demo coaching only."""
     if resume_studio.enabled():
         return False
     from intelligence import answer_question
@@ -310,9 +322,6 @@ def expire_resumes(conn, days):
             """UPDATE applications SET resume=x'' WHERE COALESCE(resume_updated,applied)<? AND length(resume)>0
                AND processing IN ('Ready','Needs attention')""",
             (cutoff,),
-        )
-        conn.execute(
-            "DELETE FROM ai_tasks WHERE application_id IN (SELECT id FROM applications WHERE length(resume)=0)"
         )
         conn.execute(
             "DELETE FROM ai_results WHERE application_id IN (SELECT id FROM applications WHERE length(resume)=0)"

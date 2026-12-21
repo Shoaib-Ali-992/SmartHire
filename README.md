@@ -4,11 +4,11 @@
 
 [اردو میں مکمل سیٹ اپ](START-UR.md)
 
-SmartHire is a hiring workspace for small teams. Recruiters post roles, review ranked applications, access resumes submitted to their own jobs, shortlist candidates, and prepare interviews. Applicants can browse jobs, submit PDF or DOCX resumes, view role-specific feedback, and track or withdraw an application.
+SmartHire is a hiring workspace for small teams. Recruiters post roles, review applications, access resumes submitted to their own jobs, shortlist candidates, and prepare interviews. Applicants can browse jobs, submit PDF or DOCX resumes, view role-specific feedback, and track or withdraw an application.
 
 [Open the SmartHire pilot in GitHub Codespaces](https://codespaces.new/Shoaib-Ali-992/SmartHire)
 
-Use the smallest available machine and check your personal [included usage](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces) before creating it. Use fictional data only. See [the setup steps](CONNECTORS.md#github-codespaces-pilot).
+Use the smallest available machine and check your personal [included usage](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces) before creating it. Use fictional data only.
 
 ## Resume studio on Railway
 
@@ -18,7 +18,7 @@ The offline pilot and its local scoring examples below use a separate configurat
 
 ## Private action plan and optional shared reports
 
-After a resume review, open **Action plan** for six steps, progress tracking, writing score history and interview rehearsal. This works without any API key. Administrators can also offer [opt-in workspace reports](PRODUCTION.md#optional-workspace-funded-resume-reports) with per-person, daily and monthly limits.
+After a resume review, open **Action plan** for six steps, progress tracking, writing score history and interview rehearsal. Viewing an existing plan requires no further generation. Administrators can also offer [opt-in workspace reports](PRODUCTION.md#optional-workspace-funded-resume-reports) with per-person, daily and monthly limits.
 
 ## Automatic review and release checks
 
@@ -28,13 +28,13 @@ Connect a personal API key and choose **Full API review** on a private upload. S
 
 Choose **API Key** in the main menu or Settings. Applicants and recruiters can also use AI workspace. Select a provider to populate the **Model** dropdown immediately. These suggestions are independent of your account. To replace them with the current provider list, enter a restricted API key and click **Load models**. Filter longer lists by name. Choose **Other** for a custom model ID. Select **Use for this session**. Loading a list checks access to model metadata only. After saving, **Test API** sends the displayed sample question to the chosen model. It can use provider credits. Only a successful reply verifies generation. Administrators can test their own key without changing the server configuration or accessing any applicant data.
 
-Choose **Full review**, **ATS check**, **Interview prep** or ask your own question. Review what will be shared, confirm and select **Get answer here**. The response stays in your private review and AI workspace. Recruiters can draft job-based questions without sending applicant files. The standalone ATS and mock interview screens offer editable requests and display temporary replies. Quick guide and the existing ChatGPT connector remain available separately.
+Choose **Full review**, **ATS check**, **Interview prep** or ask your own question. Review what will be shared, confirm and select **Get answer here**. The response stays in your private review and AI workspace. Recruiters can draft job-based questions without sending applicant files. The standalone ATS and mock interview screens offer editable requests and display temporary replies.
 
-See [Personal API access](CONNECTORS.md#personal-api-access) for supported providers, privacy, limits and deployment settings.
+## Application review through provider APIs
 
-## Connect ChatGPT Business
+Open **Candidates**, choose an application and read the provider and data notice. Use **Review application** for a filtered submitted file and the job as posted. Use the job-only option for interview planning without a file. Review every quote, probe and exercise before use. The report distinguishes demonstrated work, mentions and unverified skills. It makes no hiring decision. A repeat request for the same file version, API connection and language reopens its saved result.
 
-Start with the [Railway Free pilot](CONNECTORS.md#railway-free-pilot) or the [connector and hosting guide](CONNECTORS.md). The Render pilot uses a generated HTTPS address, an operator-only setup page and PostgreSQL. The included Docker Compose configuration is also available for a server you control. Review local AI and operator access before using real data.
+In **Compare resumes**, select a role, check the active personal provider and confirm permission for the entire batch. Each distinct file can cost one call. Review stops on quota or provider errors. File names and encrypted reports remain until removed. Role evidence is limited to eight criteria per report. Verify additional requirements manually.
 
 ## Account access
 
@@ -54,8 +54,8 @@ Applicants and recruiters can register without a referral. Production sign-up re
 
 1. Create a **Recruiter** account. Use **Post a job**, specify the skills to check and optionally set an application deadline in UTC. Sign out or use another browser profile for the applicant.
 2. Create an **Applicant** account using another email. In **My resume**, save a private PDF or DOCX of up to 5 MB. No recruiter receives this file. To apply, choose **Browse jobs**, open the posting and explicitly select the saved resume or upload a different file. Select **Submit application**. The recruiter gets a copy of the submitted version. Replacing or removing the private file leaves that copy unchanged.
-3. In **My applications**, open the resume review. Applicants see the role match, rating breakdown, skills evidence and specific edits. **Interview prep** provides practice questions, answer guidance, follow-ups, a checklist and a downloadable guide. **Application details** shows the submitted file, dated timeline and withdrawal option. Withdrawing removes the submission and revokes access through the app. It cannot recall copies already downloaded.
-4. In the recruiter account, use **Candidates** to filter by job, status, score, skills, reported experience or date. Open **Interview guide** for a screened candidate to see the plan and download a scorecard. Download the filtered list as a CSV or PDF. A posting with applications can be closed, archived or restored as closed. A posting without applications can be deleted.
+3. Open **My resume** to request a private review. Check the five writing criteria, three prioritized edits, suggested rewrites and interview exercises. Track submissions separately in **My applications**.
+4. In the recruiter account, open **Candidates** and review a submitted document. Check evidence and prepare the interview before manually updating status.
 5. To check privacy, try the review link with a second applicant account and the candidate list with another recruiter. The second applicant cannot open the first review and the other recruiter cannot see applications submitted to jobs they do not own.
 
 When sample mode is enabled, the sign-in page also offers separate **Applicant demo**, **Recruiter demo** and **Administrator demo** links. Use fictional data. For a private review, choose **Applicant demo → My resume → Use sample resume**, select **Python Developer** and click **Review resume**. For a job application, use **Browse jobs → Upload resume → Use sample resume → Submit application**. Demo changes are scoped to the tab and role. **Exit demo** clears the current demo. Use two real accounts for the end-to-end submission and review workflow, including private resume storage.
@@ -65,7 +65,7 @@ When sample mode is enabled, the sign-in page also offers separate **Applicant d
 The default Compose file runs a web service and a background worker on a shared SQLite volume. An optional second Compose file runs PostgreSQL. Use a same-host HTTPS reverse proxy in front of port 3000. Compose binds the web service to loopback. The proxy must forward the request host, HTTPS protocol, and client address. Keep demo mode disabled for an installation that handles real applicant data.
 
 1. Copy `.env.example` to `.env`. Generate a random `SH_SECRET_KEY`. For example, run `python3 -c 'import secrets; print(secrets.token_urlsafe(48))'` once. Generate `SH_FILE_KEY` with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`. Protect these keys separately from the database. Keep `.env` out of version control.
-2. Set `SH_TRUSTED_HOSTS` to your application hostname and `127.0.0.1` for the internal health check. Set `SH_PUBLIC_URL` to the public HTTPS origin for OAuth, MCP or SMTP.
+2. Set `SH_TRUSTED_HOSTS` to your application hostname and `127.0.0.1` for the internal health check. Set `SH_PUBLIC_URL` to the public HTTPS origin for secure sessions and email.
 3. Run `docker compose up -d --build`. Use `docker compose ps` and `docker compose logs web worker` to check startup. Verify `/healthz` through the HTTPS address.
 4. Select **Create an account** and choose **Recruiter** or **Applicant**. A referral code is optional and never grants elevated permissions.
 
@@ -100,7 +100,7 @@ Open `http://127.0.0.1:3000`. Use a separate browser profile or an incognito win
 
 Run the included workflow tests with `python -m unittest discover -s tests -v` after installing dependencies and Poppler. They exercise PDF and DOCX screening, sign-in and logout, role and record ownership, private resume sharing and retention, application dates, archiving, PDF export and simulated AI provider failover.
 
-## How resume reviews work
+## Legacy offline examples for development
 
 **My resume** works before you apply, including when there are no job postings. Choose **General resume quality**, an open job or **A role I specify**. For a custom role, enter its title and comma-separated skills. Choose **Save and review** or **Save only**. Use **Change review target** to review the same file against different requirements. This replaces the previous private review. Selecting the same target and revision again reuses its result. Replacement keeps the last completed rating, date, target and rubric for a comparison with the next reviewed version. Deleting the file removes that comparison and the review. The worker processes signed-in requests, so keep it running.
 
@@ -125,11 +125,7 @@ The worker extracts up to 12 pages of text from PDFs and the document body from 
 
 ### Development
 
-1. Keep `SH_LOCAL_AI=1` and `SH_EXTERNAL_AI=0`. The local model and workflow tests work without provider credentials. Demos always use local processing.
-2. Use fictional data for testing. For API mode, configure a server key and model in both web and worker environments, set SH_EXTERNAL_AI=1 and enable the selected provider in Settings → AI integrations. The credential alone does not activate a route. Approve the cost and data transfer before saving API preferences.
-3. Set `SH_AI_DAILY_LIMIT` to the maximum number of attempts per provider per UTC day. The default is 50. An administrator can override this for the deployment under **Administration → AI budget**. Set it to 0 to disable calls from the worker. This counter includes retries, persists across restarts and applies across all workers using the database. It is separate from provider quotas and does not guarantee a spending limit. Inspect counts and cooldowns with `docker compose exec web flask --app wsgi ai-usage`.
-4. The worker reuses a result if application analysis and interview prompts use the same provider. Choosing different providers may send two separate requests. API routes fall back to local evidence on failure. Connector mode retains local checks and waits for user-initiated work in a linked client.
-5. Check [active project limits](https://aistudio.google.com/rate-limit), [Gemini quotas](https://ai.google.dev/gemini-api/docs/rate-limits) and [current prices](https://ai.google.dev/gemini-api/docs/pricing). Google applies quotas per project. Multiple keys for that project share limits. Do not rotate accounts to bypass those limits. Request a higher quota or use a paid tier for sustained usage.
+Run automated tests with fictional data. Use `SH_API_ONLY_REVIEWS=1` in production and `SH_LOCAL_AI=0`. Configure the personal API or a capped workspace account as described in [the operations guide](PRODUCTION.md). No substitute score is generated when a review fails.
 
 ### Before using real applicant data
 
@@ -160,7 +156,7 @@ Design references include the [OPM structured interview guide](https://www.opm.g
 ### Recruiter
 
 - **Post a job → Draft description & skills** uses the local sentence model to find a related role template. Edit the suggestion before publishing. The company name, logo, website and location come from **Settings**. A change to the company identity resets verification.
-- **Compare resumes** accepts up to 20 documents per batch, uploaded one at a time. It shows side-by-side evidence from applications and the recruiter's uploaded files. Bulk processing stores file labels, coverage and prompts. The original bulk files are discarded. Obtain permission before processing these documents.
+- **Compare resumes** accepts up to 100 documents per batch, uploaded one at a time. It shows side-by-side evidence from applications and the recruiter's uploaded files. Bulk processing stores file labels, coverage and prompts. The original bulk files are discarded. Obtain permission before processing these documents.
 - In **Settings**, enable blind screening to hide names, contact information, submitted files, free text and private notes from the owner's review interface. Role criteria, skills and dates remain visible. The owner can switch it off. This is a reversible review aid. It cannot guarantee anonymity.
 - **Hiring team** grants another registered recruiter access to de-identified skill lists for all the owner's applications. The reviewer can send feedback. The job owner keeps decisions, file access and scheduling rights. Revoke access from this screen.
 - **Interviews → Schedule & notes** lets the owner add private notes at any stage. Shortlist first to set a future meeting time and HTTPS link. Dates are stored in UTC. Calendar entries default to 30 minutes. The owner can reschedule, cancel, mark completion, record the decision stage and issue an approved text offer. An offer is a communication to the applicant. No electronic signature or acceptance workflow is included. Changing status away from Shortlisted removes active meeting and offer details. The dated event history remains.

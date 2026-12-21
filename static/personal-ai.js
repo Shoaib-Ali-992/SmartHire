@@ -13,6 +13,12 @@ function showKeyStatus(config) {
       if (lookup === keyLookup && !leaving) showKeyStatus(info);
     }).catch(() => { if (keyLookup === lookup) keyLookup = null; });
   }
+  const batch=document.querySelector('[data-batch-provider]');
+  if(batch && keyRevision!==undefined && batch.dataset.revision!==(keyRevision||'')){
+    batch.dataset.revision=keyRevision||'';
+    batch.innerHTML=providerLink({active:activeKey,options:{}});
+    batch.closest('form').elements.consent.checked=false;
+  }
   setAutomatic(activeKey);
   const label = keyRevision ? (keyTest || 'Saved · untested') : '';
   document.querySelectorAll('[data-key-state]').forEach(node => {
@@ -29,7 +35,7 @@ function providerLink(config) {
   if (!config) return '';
   const active = config.active;
   return `<div class="provider-link"><div>${icon('key')} <strong>${active ?
-    `${e(config.options[active.provider])} · <bdi>${e(active.model)}</bdi>` : 'Get answers here with your own API key'}</strong></div>
+    `${e(config.options[active.provider]||active.provider)} · <bdi>${e(active.model)}</bdi>` : 'Get answers here with your own API key'}</strong></div>
     <a href="#api-key" class="btn secondary" data-rc-work>${active ? 'Manage API key' : 'Add API key'} ${icon('arrow-right')}</a></div>`;
 }
 // The key goes from this password field to a same-origin POST. No browser storage.

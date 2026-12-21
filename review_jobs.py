@@ -104,7 +104,7 @@ def schedule(c, app, user, rid, body):
             or body.get("autoConsent") != "yes" or user["role"] != "applicant"):
         raise ApiError("Confirm your current API key and consent before requesting a review.", 409)
     language = body.get("autoLanguage", "English")
-    if language not in LANGUAGES or body.get("question") or R.pending(c, rid):
+    if language not in LANGUAGES or body.get("question") or (not studio.enabled() and R.pending(c, rid)):
         raise ApiError("Choose one review method and a supported language.")
     if c.execute("SELECT 1 FROM review_reports WHERE review_id=?", (rid,)).fetchone():
         return

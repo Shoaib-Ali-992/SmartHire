@@ -281,7 +281,7 @@ const unsentQuestions = new Map();
 function questionSlot(form) {
   const record = form.closest('[data-report]');
   if (!record) return null;
-  return JSON.stringify([record.dataset.report, record.dataset.version, form.dataset.sh]);
+  return JSON.stringify([record.dataset.report, record.dataset.version, form.dataset.sh==="rc-ask"?"pa-ask":form.dataset.sh]);
 }
 function rememberEdits(event) {
   const form = event.target.form;
@@ -307,15 +307,6 @@ document.addEventListener('change', rememberEdits);
 function restoreQuestions(body) {
   for (const form of body.querySelectorAll('.rc-ask, [data-sh="pa-ask"]')) {
     const slot = questionSlot(form);
-    // Take an unsent question into the direct form after connecting a provider.
-    if (form.dataset.sh === 'pa-ask' && !unsentQuestions.has(slot)) {
-      const other = body.querySelector('.rc-ask');
-      const source = other && questionSlot(other);
-      if (source && unsentQuestions.has(source)) {
-        unsentQuestions.set(slot, unsentQuestions.get(source));
-        unsentQuestions.delete(source);
-      }
-    }
     const saved = unsentQuestions.get(slot);
     for (const [name,value] of Object.entries(saved || {})) {
       const field = form.elements[name];
@@ -522,7 +513,7 @@ formHandlers.ats = async (_, id, form, data) => {
   if (!form.isConnected) return;
   const target = $sh('#ats-output');
   target.assessment = result;
-  target.innerHTML = atsFindings(result) + personalAction('ats') + (sessionInfo.apiOnly?'':tool('Review with ChatGPT','coach-ats','chat-square-text','btn primary')) +
+  target.innerHTML = atsFindings(result) + personalAction('ats') +
     `<details><summary>Preview extracted text</summary><pre>${e(result.preview)}</pre></details><small>Different tracking systems may read the same document differently.</small>`;
 };
 let matches = [];
@@ -654,12 +645,12 @@ function paintPractice() {
         `<h3>${e(last.question)}</h3><p>${e(last.answer)}</p>` +
           tool(q ? 'Next question' : 'View report', 'next', 'arrow-right', 'btn primary'),
       ),
-      last.aiText ? card('AI feedback',feedbackBlock(last)) : card('Quick structure check', feedbackBlock(last) + personalAction('feedback') + tool('Review answer with ChatGPT','coach-answer','chat-square-text','btn primary')),
+      last.aiText ? card('AI feedback',feedbackBlock(last)) : card('Quick structure check', feedbackBlock(last) + personalAction('feedback')),
     );
   } else if (q) {
     target.innerHTML = split(
       card(
-        `Question ${s.rounds.length + 1} · ${s.fromChat ? 'ChatGPT · ' : ''}${e(s.title)}`,
+        `Question ${s.rounds.length + 1} · ${e(s.title)}`,
         `<h2>${e(q)}</h2>` +
           (window.speechSynthesis ? tool('Listen to question','speak','volume-up','text-button') : '') +
           shForm(
@@ -924,7 +915,7 @@ function comparePage() {
   const job = getJob(comparisonJob) || state.jobs[0];
   comparisonJob = job.id;
   const records = [
-    ...state.candidates.filter((c) => c.jobId === job.id && c.score != null),
+    ...state.candidates.filter((c) => c.jobId === job.id && (c.score != null || c.processing==='Ready')),
     ...h.bulk
       .filter((i) => i.job_id === job.id)
       .map((i) => ({
@@ -932,6 +923,7 @@ function comparePage() {
         id: i.id,
         name: h.profile.blind ? 'File ' + i.id.slice(0, 8) : i.label,
         score: i.result.score,
+        hiring:i.result.hiring,
         skills: i.result.matched,
         missing: i.result.missing,
         questions: i.result.questions,
@@ -946,15 +938,17 @@ function comparePage() {
       'Role & files',
       selectBox('Job posting', 'comparison', jobs, job.id) +
         tags(job.skills) +
-        shForm(
+        (sessionInfo.apiOnly&&!demo&&h.profile.blind?'<p>File analysis is unavailable in blind screening.</p>':shForm(
           'bulk',
           `<label class="field resume-picker">Drop up to 100 PDF or DOCX files here · 5 MB each<input type="file" required name="files" multiple accept=".pdf,.docx"></label>
+        ${sessionInfo.apiOnly&&!demo?`<div data-batch-provider></div>
+        <label class="pa-consent"><input required type="checkbox" name="consent">I have permission to send each filtered file and job to my API provider. Personal details may remain. Each file can incur a charge.</label>`:''}
         <progress id="batch-meter" value="0" max="100" hidden></progress>
         <p id="bulk-progress" role="status"></p><button type="button" data-tool="batch-stop" hidden class="text-button">Stop after current file</button>`,
           'Analyze files',
           job.id,
-        ),
-      'Bulk review saves file labels and skill summaries. It does not create applications.',
+        )),
+      'Bulk review saves file labels and reports. It does not create applications.',
     )}
       ${card(
         'Side-by-side review',
@@ -964,12 +958,12 @@ function comparePage() {
               (
                 c,
               ) => `<article class="sh-record"><h3>${e(c.name)}</h3><small>${c.bulk ? 'Uploaded file' : 'Application'}</small>
-        ${pct('Skill coverage', c.score)}<strong>Evidence found</strong>${tags(c.skills)}<strong>To verify</strong>${tags(c.missing)}
-        ${c.bulk ? `<details><summary>Interview prompts</summary>${c.questions.map((q) => '<p>' + e(q) + '</p>').join('')}</details>` + tool('Remove', 'remove-bulk', 'trash', 'text-button', c.id) : button('Open review', 'candidate', '', 'secondary', c.id)}</article>`,
+        ${c.score==null?'':pct('Skill coverage', c.score)}<strong>Evidence found</strong>${tags(c.skills)}<strong>To verify</strong>${tags(c.missing)}
+        ${c.bulk && c.hiring?`<details><summary>Evidence and interview</summary>${hiringReport(c.hiring)}</details>`+tool('Remove','remove-bulk','trash','text-button',c.id):c.bulk ? `<details><summary>Interview prompts</summary>${c.questions.map((q) => '<p>' + e(q) + '</p>').join('')}</details>` + tool('Remove', 'remove-bulk', 'trash', 'text-button', c.id) : button('Open review', 'candidate', '', 'secondary', c.id)}</article>`,
             )
             .join('') || '<p>No reviewed files for this role yet.</p>'
         }</div>`,
-        'Application scores use the criteria in effect at submission. Check skill lists if the job has changed.',
+        'Check the original job requirements. Unverified evidence needs clarification.',
       )}</div>`
   );
 }
@@ -981,6 +975,8 @@ document.addEventListener('change', (event) => {
 });
 toolHandlers['batch-stop']=(_,btn)=>{btn.form.dataset.stop='yes';};
 formHandlers.bulk = async (_, id, form, data) => {
+  const revision=sessionInfo.apiOnly&&!demo?form.querySelector('[data-batch-provider]').dataset.revision:null;
+  if(sessionInfo.apiOnly&&!demo&&(!revision||!data.has('consent')))throw Error('Connect a personal API key and confirm sharing.');
   const files = data.getAll('files'),
     errors = [],
     job = getJob(id);
@@ -1001,6 +997,9 @@ formHandlers.bulk = async (_, id, form, data) => {
     progress.textContent = `Reviewing ${idx + 1} of ${files.length}…`;
     const sent = new FormData();
     sent.append('resume', file);
+    if(revision){
+      sent.append('consent','yes');sent.append('revision',revision);sent.append('language',urdu?'Urdu':'English');
+    }
     sent.append('job', id);
     sent.append('title', job.title);
     sent.append('skills', job.skills.join(','));
@@ -1014,7 +1013,7 @@ formHandlers.bulk = async (_, id, form, data) => {
       if (demo) state.hub.bulk.unshift(result);
     } catch (err) {
       errors.push((state.hub.profile.blind?'File '+(idx+1):file.name) + ' · ' + err.message);
-      if(err.code===429) break;
+      if(err.code===429 || revision && [403,409,502].includes(err.code)) break;
     } finally {
       meter.value=idx+1;
     }
@@ -1137,7 +1136,7 @@ function settingsPage() {
           ) +
           (role === 'admin' ? '' : tool('Delete account', 'delete-account', 'trash', 'text-button')),
   );
-  if (role === 'admin') return intro('Settings','Administrator account',apiLink) + '<div class="sh-stack">' + card('AI integrations',textLink('Manage integrations','integrations'),'Choose providers, verify connections and configure the review queue.') + security + '</div>';
+  if (role === 'admin') return intro('Settings','Administrator account',apiLink) + '<div class="sh-stack">' + card('AI integrations',textLink('Manage integrations','integrations'),'Set a workspace API provider, review permissions and spending limits.') + security + '</div>';
   const filled =
     [
       p.about,
@@ -1748,16 +1747,12 @@ const translations = {
   'Explore with sample data': 'مثالی ڈیٹا کے ساتھ آزمائیں',
   'Applicant demo': 'امیدوار کا ڈیمو',
   'Recruiter demo': 'ریکروٹر کا ڈیمو',
-  'ChatGPT resume coach': 'ChatGPT ریزیومے کوچ',
   'Full review': 'مکمل جائزہ',
   'ATS check': 'اے ٹی ایس چیک',
   'Rewrite bullets': 'نکات بہتر کریں',
   'Self-introduction': 'اپنا تعارف',
   'Answer language': 'جواب کی زبان',
   'Review with': 'جائزہ لینے کا طریقہ',
-  'Prepare ChatGPT review': 'ChatGPT کے لیے درخواست بنائیں',
-  'Review with ChatGPT': 'ChatGPT سے جائزہ لیں',
-  'Review answer with ChatGPT': 'ChatGPT سے جواب چیک کریں',
   'Practice these questions': 'ان سوالات کی مشق کریں',
   'Download feedback': 'فیڈبیک ڈاؤن لوڈ کریں',
   'ATS readability': 'اے ٹی ایس کے لیے متن کی جانچ',
@@ -1873,20 +1868,16 @@ const translations = {
   'Ask questions about this submission privately.': 'اس درخواست کے بارے میں نجی طور پر سوال پوچھیں۔',
   'Ask about your resume (optional)': 'اپنے ریزیومے کے بارے میں پوچھیں (اختیاری)',
   'SmartHire answers from your review automatically. Leave out contact details.': 'SmartHire آپ کے جائزے کی بنیاد پر خود جواب دے گا۔ رابطے کی تفصیلات شامل نہ کریں۔',
-  'Also prepare a ChatGPT prompt. My linked ChatGPT app can read this question, target and redacted resume. I’ll send the prompt in ChatGPT.': 'ChatGPT کے لیے بھی پیغام تیار کریں۔ میری منسلک ایپ سوال، ہدف اور ذاتی معلومات ہٹانے کے بعد ریزیومے پڑھ سکتی ہے۔ پیغام میں خود ChatGPT میں بھیجوں گا۔',
   'Ask SmartHire': 'SmartHire سے پوچھیں',
   'Improve my resume': 'ریزیومے کو بہتر بنائیں',
   'Find skill gaps': 'مہارتوں کا جائزہ لیں',
   'Practice interview': 'انٹرویو کی مشق کریں',
-  'Prepare ChatGPT prompt': 'ChatGPT کے لیے پیغام تیار کریں',
-  'Copy prompt & open ChatGPT': 'پیغام کاپی کریں اور ChatGPT کھولیں',
   'Copy prompt': 'پیغام کاپی کریں',
   'View prompt': 'پیغام دیکھیں',
   'Cancel question': 'سوال منسوخ کریں',
   'New question': 'نیا سوال',
   'Check now': 'ابھی چیک کریں',
   'Guide ready': 'رہنمائی تیار ہے',
-  'Saved ChatGPT replies appear here automatically': 'ChatGPT کے محفوظ شدہ جوابات یہاں خود نظر آئیں گے',
   'Save evaluation': 'جائزہ محفوظ کریں',
   'Private note': 'نجی نوٹ',
   'Save note': 'نوٹ محفوظ کریں',

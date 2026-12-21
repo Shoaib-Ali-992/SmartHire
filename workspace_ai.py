@@ -30,6 +30,12 @@ def choice(c, app):
         return public(current(c))
 
 
+def hiring_choice(c, app):
+    row = choice(c, app)
+    if row and R.setting(c, "hiring.revision") == row["revision"]:
+        return row
+
+
 def aad(row):
     return ("SmartHire/workspace/" + row["revision"] + "/" + row["provider"] + "/" + row["model"]).encode()
 
@@ -59,7 +65,7 @@ def panel(c):
     active = public(row)
     if active:
         active.update({k:row[k] for k in ("daily","monthly","per_user","input_price","output_price")})
-    return dict(options=LABELS, available=available(), active=active, usage=stats(c,date), date=date)
+    return dict(hiring=bool(row and R.setting(c,"hiring.revision")==row["revision"]),options=LABELS, available=available(), active=active, usage=stats(c,date), date=date)
 
 
 def eligible(c, sid, revision, now):
@@ -123,8 +129,9 @@ def setup(app, db, require, limit):
                 raise ApiError("Settings changed. Refresh this page before continuing.",409)
             if action == "remove":
                 c.execute("DELETE FROM workspace_provider WHERE id='main'")
+                R.put(c,"hiring.revision","")
                 R.audit(c,user["id"],"Disabled workspace resume reviews")
-                return jsonify(message="Shared key removed. Local reviews remain available.")
+                return jsonify(message="Shared key removed. Personal keys are separate.")
             if body.get("acceptCosts") is not True:
                 raise ApiError("Confirm provider processing and potential charges.")
             if action == "test":
@@ -135,8 +142,6 @@ def setup(app, db, require, limit):
                     raise ApiError("Workspace usage limit reached.",429)
                 R.audit(c,user["id"],"Requested a workspace model test")
             else:
-                if P.active(c,"private") in P.APIS:
-                    raise ApiError("Choose a local or connector private route before enabling optional reports.")
                 p = required_string(body,"provider",32)
                 model = required_string(body,"model",160)
                 key = required_string(body,"key",1024)
@@ -158,6 +163,7 @@ def setup(app, db, require, limit):
                 c.execute("DELETE FROM workspace_provider WHERE id='main'")
                 c.execute("INSERT INTO workspace_provider VALUES('main',?,?,?,?,?,?,?,?,?)",
                           (revision,p,model,secret,daily,monthly,per_user,*rates))
+                R.put(c,"hiring.revision",revision if body.get("allowHiring") is True else "")
                 R.audit(c,user["id"],"Configured opt-in workspace reviews · "+p)
                 return jsonify(message="Workspace provider saved. Only new, approved requests can use it.")
         reply = None

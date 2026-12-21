@@ -1,4 +1,5 @@
-from gateway import make_gateway
+"""Expose the session-authenticated Flask application over ASGI."""
+from a2wsgi import WSGIMiddleware
 from wsgi import app as flask_app
 
-app = make_gateway(flask_app)
+app = WSGIMiddleware(flask_app)

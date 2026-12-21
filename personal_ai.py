@@ -5,6 +5,7 @@ import re
 import time
 import review_jobs as jobs
 import resume_studio as studio
+import evidence_review
 import account_access as access
 from uuid import uuid4
 
@@ -157,8 +158,10 @@ def models(p, key):
 
 def generate(p, model, key, prompt):
     guide = GUIDE
-    structured = isinstance(prompt, studio.DraftPrompt) or isinstance(prompt, jobs.ReportPrompt) and studio.enabled()
-    if structured:
+    structured = isinstance(prompt, (studio.DraftPrompt, evidence_review.HiringPrompt)) or isinstance(prompt, jobs.ReportPrompt) and studio.enabled()
+    if isinstance(prompt, evidence_review.HiringPrompt):
+        guide = evidence_review.HIRING
+    elif structured:
         guide = studio.RULES if isinstance(prompt, studio.DraftPrompt) else studio.REVIEW
     elif isinstance(prompt, jobs.ReportPrompt):
         guide = ("You are a resume coach. " + GUIDE[GUIDE.index("Treat submitted"):GUIDE.index("For interviews put")]
@@ -221,7 +224,7 @@ def record(c, user, kind, rid, version, load=False):
     uid = user["id"]
     if kind == "resume" and user["role"] == "applicant":
         review = R.current_review(c, uid, rid)
-        if review["processing"] != "Ready" or R.pending(c, rid):
+        if review["processing"] != "Ready":
             raise R.Refused()
         ref = R.private(c, uid, load)
         target = json.loads(review["target"])

@@ -37,11 +37,11 @@ class PilotSetup(unittest.TestCase):
             (self.email, self.secret, self.secret + "a"),
         ]:
             with self.assertRaises(ValueError):
-                create_first_admin(self.conn, email, password, confirm, chatgpt=True)
+                create_first_admin(self.conn, email, password, confirm)
         self.assertTrue(unused(self.conn))
         args = self.conn, self.email, self.secret, self.secret
-        self.assertTrue(create_first_admin(*args, chatgpt=False))
-        self.assertFalse(create_first_admin(*args, chatgpt=True))
+        self.assertTrue(create_first_admin(*args))
+        self.assertFalse(create_first_admin(*args))
         self.assertFalse(ai_records.enabled(self.conn, "chatgpt"))
         self.assertFalse(ai_records.setting(self.conn, "queue"))
         self.assertFalse(unused(self.conn))
@@ -63,15 +63,12 @@ class PilotSetup(unittest.TestCase):
                 setup_terminal(self.path, hostname)
             email.assert_called_once()
         self.assertNotIn(self.secret, capture.getvalue())
-        self.assertIn("https://example-3000.app.github.dev/mcp", capture.getvalue())
+        self.assertIn("https://example-3000.app.github.dev/signin", capture.getvalue())
         row = self.conn.execute("SELECT * FROM users JOIN members ON users.id=members.user_id").fetchone()
         self.assertEqual(row["email"], self.email)
         self.assertTrue(row["administrator"])
         self.assertTrue(check_password_hash(row["password_hash"], self.secret))
-        self.assertTrue(ai_records.enabled(self.conn, "chatgpt"))
-        self.assertEqual(ai_records.setting(self.conn, "queue"), "1")
-        for feature in ("private", "application", "interview"):
-            self.assertEqual(ai_records.setting(self.conn, "route." + feature), "chatgpt")
+        self.assertFalse(ai_records.setting(self.conn, "queue"))
         self.assertFalse(ai_records.enabled(self.conn, "openai"))
 
     def test_refuse_redirected_input(self):

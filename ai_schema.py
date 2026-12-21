@@ -1,4 +1,4 @@
-"""Additive connector schema for SQLite and PostgreSQL."""
+"""API review schema for SQLite and PostgreSQL."""
 
 SQL = """
 CREATE TABLE IF NOT EXISTS personal_ai (
@@ -13,19 +13,6 @@ CREATE TABLE IF NOT EXISTS ai_events (
  id TEXT PRIMARY KEY, provider TEXT NOT NULL, success INTEGER NOT NULL, event TEXT NOT NULL, created TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ai_events_lookup ON ai_events(provider,created);
-CREATE TABLE IF NOT EXISTS ai_clients (
- id TEXT PRIMARY KEY, redirect TEXT NOT NULL, created INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS ai_grants (
- id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES ai_clients(id) ON DELETE CASCADE,
- owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL, auth_version INTEGER NOT NULL,
- provider TEXT NOT NULL, scopes TEXT NOT NULL, challenge TEXT, code_hash TEXT UNIQUE, expires INTEGER NOT NULL, verified_at TEXT,
- access_hash TEXT UNIQUE, refresh_hash TEXT UNIQUE, valid_until INTEGER NOT NULL, issuer TEXT NOT NULL, created TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS ai_assertions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS ai_replays (
- token_hash TEXT PRIMARY KEY, grant_id TEXT REFERENCES ai_grants(id) ON DELETE CASCADE
-);
 CREATE TABLE IF NOT EXISTS ai_versions (
  owner TEXT REFERENCES private_resumes(applicant_id) ON DELETE CASCADE, revision TEXT PRIMARY KEY,
  uploaded TEXT NOT NULL, kind TEXT NOT NULL
@@ -51,13 +38,6 @@ CREATE TABLE IF NOT EXISTS ai_questions (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ai_one_pending ON ai_questions(review_id) WHERE response_id IS NULL;
 CREATE INDEX IF NOT EXISTS ai_question_queue ON ai_questions(created) WHERE response_id IS NULL AND local_answer IS NULL;
-CREATE TABLE IF NOT EXISTS ai_tasks (
- id TEXT PRIMARY KEY, application_id TEXT NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
- resume_version INTEGER NOT NULL, status TEXT NOT NULL, lease_hash TEXT, lease_owner TEXT, lease_until INTEGER DEFAULT 0,
- result_id TEXT UNIQUE REFERENCES ai_results(id) ON DELETE SET NULL, issue TEXT, created TEXT NOT NULL,
- updated TEXT NOT NULL, UNIQUE(application_id,resume_version)
-);
-CREATE INDEX IF NOT EXISTS ai_tasks_lookup ON ai_tasks(status,lease_until,id);
 """
 SQL += """
 CREATE TABLE IF NOT EXISTS review_jobs (
@@ -114,3 +94,10 @@ CREATE TABLE IF NOT EXISTS review_steps (
 );
 """
 
+
+SQL += """
+CREATE TABLE IF NOT EXISTS hiring_requests (
+ id TEXT PRIMARY KEY, application_id TEXT NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+ lease INTEGER NOT NULL, result_id TEXT UNIQUE REFERENCES ai_results(id) ON DELETE CASCADE
+);
+"""

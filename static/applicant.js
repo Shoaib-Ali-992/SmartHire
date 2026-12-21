@@ -93,7 +93,7 @@ function applicantReviewPage() {
       ${statusBadge(candidate.status)}
     </header>
     ${ready ? reviewSummary(candidate, coaching, id, selected) : reviewPending(candidate)}
-    ${!demo && ready && candidate.canDownload ? `<div class="coach-tools"><span>${icon('shield-lock')} Ask questions about this submission privately.</span>
+    ${!demo && (ready || candidate.processing==='Ready') && candidate.canDownload ? `<div class="coach-tools"><span>${icon('shield-lock')} Ask questions about this submission privately.</span>
       ${tool('Open in Resume coach','coach-copy','chat-square-text','btn secondary',id)}</div>` : ''}
     ${candidate.source ? `<div class="coach-tools"><span>${icon('stars')} ${escapeHtml(candidate.source)} · Scores use the published rubric</span></div>` : ''}
     <nav class="review-nav" aria-label="Application sections">${reviewSections.filter(([name]) => ready || name !== 'practice')
@@ -133,11 +133,12 @@ function reviewSummary(candidate, coaching, id, section) {
 }
 
 function reviewPending(candidate) {
+  if(candidate.processing==='Ready')return '<section class="panel review-message"><div><h2>Resume received</h2><p>Your submitted file is ready for the recruiter. Private coaching stays in your account.</p></div></section>';
   const blocked = candidate.processing === 'Needs attention';
   return `<section class="panel review-message pending-review" ${blocked ? '' : 'role="status"'}>
     ${square(blocked ? 'exclamation-triangle' : 'file-earmark-text', blocked ? 'orange' : 'purple')}
     <div><h2>${blocked ? 'Your resume needs attention' : 'Your resume is being reviewed'}</h2>
-      <p>${escapeHtml(candidate.issue || 'Your rating, feedback, and interview practice will appear here as soon as screening finishes.')}</p>
+      <p>${escapeHtml(candidate.issue || 'We are checking that your resume can be read.')}</p>
       ${blocked && !demo && ['In review', 'On hold'].includes(candidate.status) ?
         button('Replace resume', 'replace-resume', 'cloud-arrow-up', 'secondary', candidate.id) : ''}
     </div>
@@ -408,7 +409,7 @@ function myResumePage() {
         ${[
           ['graph-up', 'Resume rating and ATS checks', 'Check readable text and section headings. Compare skills against a job and see which need examples.'],
           ['pencil-square', 'Specific edits', 'Find missing details, weak bullets and examples worth highlighting.'],
-          ['chat-square-text', 'Interview questions and answers', 'Prepare tailored questions with your AI provider or ChatGPT, rehearse your answers and download feedback.'],
+          ['chat-square-text', 'Interview questions and answers', 'Prepare tailored questions with your AI provider, rehearse your answers and download feedback.'],
         ].map(([glyph, title, copy]) => `<div>${square(glyph, 'purple')}<div><h3>${title}</h3><p>${copy}</p></div></div>`).join('')}
       </section>
     </div>`;
@@ -531,10 +532,6 @@ async function savePrivateFile(form, submit) {
       body.delete('question');
     }
     const question = demo || auto || sessionInfo.apiOnly ? '' : coachQuestion(form);
-    if (question && sessionInfo.chatFirst && sessionInfo.chatReview) {
-      body.set('question',question);
-      body.set('share','yes');
-    }
     if (saving && question) throw new Error('Choose review to include your question, or clear the question to save only.');
     if (!saving) body.set('target', JSON.stringify(target));
     if (demo) {

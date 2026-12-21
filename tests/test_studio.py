@@ -22,7 +22,12 @@ REPORT = {
                         reason="Describe how the services were tested.") for key,_,_ in studio.RUBRIC},
     "changes":[dict(before="Developed Flask services",after="Built Flask services",why="State the action.")],
     "gaps":["Explain the test strategy."],
-    "practice":[dict(question="How did you test "+topic+"?", outline="Explain an integration test.",
+    "strengths":[dict(quote="Developed Flask services",why="A concrete example of implementation.")],
+    "priorities":[dict(area=area,action=action,why="The scope is unclear.",check=check) for area,action,check in [
+        ("Project ownership","Describe your role in the inventory project.","Name one decision you made."),
+        ("Service design","Explain how billing queries were handled.","Include the validation method."),
+        ("Outcomes","Add a documented result if available.","Check each number against your records.")]],
+    "practice":[dict(focus=topic,pitfall="Avoid claiming unmeasured outcomes.",question="How did you test "+topic+"?", outline="Explain an integration test.",
                      follow_up="What failed?") for topic in ["Flask","billing","inventory"]],
     "draft":dict(summary="Developer focused on Flask services.", skills="Flask, Python",
                  work=["Built Flask services for billing queries."],projects=["Python mock inventory"],
@@ -43,6 +48,15 @@ class Studio(unittest.TestCase):
         self.addCleanup(mode.stop)
         self.args = dict(autoConsent="yes",autoRevision=self.t.ask["revision"])
         self.base="/api/me/resume"
+
+    def test_reject_unfounded_or_repetitive_coaching(self):
+        for field,bad in [
+             ("strengths",[dict(quote="Managed eight engineers",why="Leadership")]),
+             ("priorities",REPORT["priorities"][:1]*3),
+             ("practice",REPORT["practice"][:1]*3),
+             ("changes",[dict(before="Developed Flask services",after="Built 12 Flask services",why="Specifics")])]:
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                studio.report({**REPORT,field:bad},fixtures.fixtures.RESUME+"\n12 courses")
 
     def upload(self,previous,**kwargs):
         body=dict(self.args,previous=previous,target="{}",resume=(io.BytesIO(SAMPLE),"new.docx"))

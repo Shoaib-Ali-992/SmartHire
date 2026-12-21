@@ -208,3 +208,29 @@
 .auth-card .form-error .text-button{font-size:inherit;text-decoration:underline}
 .auth-card .auth-input:focus-within{border-radius:9px}
 
+
+/* Evidence and interview briefs */
+.brief,.brief-grid,.brief-item[open],.brief-exercise { display:grid;gap:14px;min-width:0;overflow-wrap:anywhere }
+.brief { font-size:14px;line-height:1.6;margin-block:14px }
+.brief-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)) }
+.brief-grid article,.brief-item,.brief-exercise { border:1px solid var(--border);padding:16px;border-radius:14px;background:var(--paper) }
+.brief-grid article { display:flex;flex-direction:column;gap:10px;align-items:start }
+.brief h3,.brief p,.brief blockquote,.brief ul { margin:0 }
+.brief-grid article p { margin-bottom:auto }
+.brief :is(.brief-check,blockquote),.brief-exercise { background:var(--app);padding:12px 14px;border-radius:10px }
+.brief blockquote { border-inline-start:3px solid var(--accent) }
+.brief-check { display:flex;gap:8px;font-size:13px;width:100% }
+.brief-check i,.brief-label { color:var(--accent-dark);font-weight:700 }
+.brief-counts,.brief-item summary { display:flex;align-items:center;gap:8px;flex-wrap:wrap }
+.brief-counts span,.brief-item summary span,.brief-label { padding:5px 10px;border-radius:8px;background:var(--purple-bg);color:var(--accent-dark);font-size:12px }
+.brief-item[open]>div,.brief-item[open]>p { margin-top:10px }
+.brief-item summary,.brief-options summary { cursor:pointer;min-height:44px;font-weight:650;line-height:1.55 }
+.brief-item summary span { margin-inline-start:auto }
+.brief-item summary::after { content:'+';font-size:20px;line-height:1 }
+.brief-item[open] summary::after { content:'−' }
+.brief-options { padding-block:10px }
+.brief-options summary { padding-block:10px;color:var(--accent-dark) }
+.rc-panel form[data-sh=hiring] { display:grid;gap:14px;margin-block:16px }
+.rc-panel form[data-sh=hiring] :is(select,.btn) { width:100%;min-height:44px;max-width:100% }
+@media print { .brief-item:not([open]) > * { display:block } .brief-options,.rc-panel form { display:none } }
+

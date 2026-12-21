@@ -56,7 +56,7 @@ class PersonalAI(unittest.TestCase):
                 self.assertIn("Developed Flask", str(body))
                 self.assertNotIn("Evidence from your project", str(body))
                 report = self.uid.get(self.report).json
-                self.assertIsNone(report["question"])
+                self.assertNotIn("question",report)
                 reply = report["results"][0]
                 self.assertEqual(reply["provider"], p)
                 self.assertEqual(reply["fields"]["resume_summary"], answer)

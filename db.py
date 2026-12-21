@@ -207,6 +207,14 @@ def connect(path):
     return conn
 
 
+def retire_legacy_access(conn):
+    # Retire all previous remote access, retaining users, submitted files and saved work.
+    for table in ("ai_replays","ai_grants","ai_clients","ai_assertions","ai_tasks"):
+        conn.execute("DROP TABLE IF EXISTS " + table)
+    conn.execute("DELETE FROM ai_settings WHERE name IN ('queue','enabled.chatgpt','enabled.muse') OR name LIKE 'route.%'")
+    conn.execute("UPDATE ai_questions SET share=0 WHERE share<>0")
+
+
 def initialize(path):
     if postgres(path):
         with closing(connect(path)) as conn, write(conn):
@@ -216,6 +224,7 @@ def initialize(path):
             for statement in schema.split(";"):
                 if statement.strip():
                     conn.execute(statement)
+            retire_legacy_access(conn)
             conn.execute("ALTER TABLE applications ADD COLUMN IF NOT EXISTS insights TEXT")
             conn.execute(
                 "ALTER TABLE applications ADD COLUMN IF NOT EXISTS resume_version INTEGER NOT NULL DEFAULT 1"
@@ -226,6 +235,7 @@ def initialize(path):
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA)
         with write(conn):
+            retire_legacy_access(conn)
             additions = {
                 "jobs": {"updated": "TEXT", "deadline": "TEXT", "archived": "TEXT"},
                 "applications": {

@@ -13,7 +13,7 @@ ASSETS = ("index.html", "studio.js", "studio.css", "app.js", "onboarding.js", "a
           "personal-ai.js", "integrations.js", "release.js", "workspace-ai.js")
 
 
-def inspect(origin, require_email=False, require_connector=False):
+def inspect(origin, require_email=False):
     url = urlsplit(origin)
     if (url.scheme != "https" or not url.hostname or url.username is not None or
             url.password is not None or url.query or url.fragment or url.path not in ("","/")):
@@ -54,7 +54,7 @@ def inspect(origin, require_email=False, require_connector=False):
         check("Sign-up requires OTP",session.get("signupOtp") is True)
         check("Email OTP configured",session.get("recoveryEnabled") is True,False)
         check("Email configured",session.get("mailEnabled") is True,require_email)
-        check("MCP discovery",get("/.well-known/oauth-protected-resource/mcp").status_code==200,require_connector)
+        check("Remote access disabled",get("/.well-known/oauth-protected-resource/mcp").status_code==404 and get("/mcp").status_code==404)
         for asset in ASSETS:
             r = get("/static/"+asset)
             check(asset,r.status_code==200 and r.content==(root/asset).read_bytes())
@@ -65,7 +65,6 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin")
     parser.add_argument("--require-email",action="store_true")
-    parser.add_argument("--require-connector",action="store_true")
     args=parser.parse_args()
     raise SystemExit(bool(inspect(**vars(args))))
 

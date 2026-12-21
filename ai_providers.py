@@ -11,10 +11,7 @@ import ai_records as R
 from db import write
 
 APIS = ("openai", "gemini", "groq", "custom")
-CONNECTORS = ("chatgpt", "muse")
 LABELS = {
-    "chatgpt": "ChatGPT Business",
-    "muse": "Muse AI",
     "openai": "OpenAI API",
     "gemini": "Google Gemini",
     "mini": "Local AI · MiniLM",
@@ -28,14 +25,6 @@ FEATURES = {
     "interview": "Recruiter interview prompts",
 }
 GUIDES = {
-    "chatgpt": (
-        "OAuth 2.1 · PKCE",
-        "Set SH_PUBLIC_URL to your HTTPS origin. Use a production installation with SH_FILE_KEY and demo mode off. Enable this connector. In ChatGPT Business, add a custom MCP server using OAuth and dynamic registration. Link an applicant or recruiter account and call a read tool.",
-    ),
-    "muse": (
-        "OAuth · signed client assertion",
-        "Meta Muse requires submission and review. Confirm your service and region first. Configure only the official client metadata, key set and callback in SH_MUSE_CLIENT_ID, SH_MUSE_JWKS and SH_MUSE_REDIRECT. Set SH_MUSE_REVIEW=1 only for an authorized review or approved deployment.",
-    ),
     "openai": (
         "OPENAI_API_KEY",
         "Set OPENAI_MODEL to a Chat Completions model supporting JSON output. Requires the separate API account and SH_EXTERNAL_AI=1.",
@@ -99,10 +88,6 @@ def config(p):
 
 
 def configured(p, app=None):
-    if p in CONNECTORS:
-        import ai_oauth, muse_bridge
-
-        return bool(app and ai_oauth.ready(app) and (p == "chatgpt" or muse_bridge.configured()))
     if p == "mini":
         return os.getenv("SH_LOCAL_AI", "1") != "0"
     try:
@@ -113,29 +98,15 @@ def configured(p, app=None):
 
 
 def mode(p):
-    return "api" if p in APIS else "connector" if p in CONNECTORS else "local"
-
-
-def preference(c, feature):
-    """Reflect the actual workflow, including older Railway installs with MiniLM selected."""
-    selected = R.setting(c, "route." + feature)
-    if not selected or (selected == "mini" and not R.enabled(c, "mini")):
-        if R.enabled(c, "chatgpt"):
-            return "chatgpt"
-        return "mini" if R.enabled(c, "mini") else "rules"
-    if selected in LABELS and R.enabled(c, selected):
-        return selected
-    return "rules"
+    return "api" if p in APIS else "local"
 
 
 def active(c, feature):
-    # The worker must never impersonate a connector or silently substitute MiniLM.
-    p = preference(c, feature)
-    return "rules" if p in CONNECTORS else p
+    return "mini" if R.enabled(c, "mini") else "rules"
 
 
 def external(c):
-    return any(active(c, feature) in APIS for feature in FEATURES)
+    return False
 
 
 def request_json(url, headers, body=None, *, max_bytes=256000, allow_array=False, read_timeout=28):

@@ -1,4 +1,4 @@
-"""Data boundaries shared by the MCP transport, web app and worker."""
+"""Data boundaries shared by the web app and worker."""
 
 from datetime import datetime, timezone
 import hashlib
@@ -135,47 +135,6 @@ def pending(conn, review_id):
                     local_answer=json.loads(unlock(bytes(local))) if local else None)
 
 
-def connector_question(conn, ref):
-    review = conn.execute(
-        "SELECT id,target,result FROM private_reviews WHERE applicant_id=? AND revision=?",
-        (ref["owner"], ref["resume_version"]),
-    ).fetchone()
-    if not review or not (question := pending(conn, review["id"])) or not question["share"]:
-        return None
-    target = json.loads(review["target"])
-    # No raw extraction, profile or contact data in the diagnostic summary.
-    ats = (json.loads(review["result"]) if review["result"] else {}).get("ats", {})
-    return {
-        "screening_checks": {
-            "passed": [name for name, passed, _ in ats.get("checks", []) if passed],
-            "needs_review": [name for name, passed, _ in ats.get("checks", []) if not passed],
-            **{key: [clean(skill, ref["name"]) for skill in ats.get(key, [])]
-               for key in ("in_examples", "listed_only", "missing")},
-        },
-        "id": question["id"],
-        "question": clean(question["question"], ref["name"]),
-        "target": clean(target["title"]),
-        "skills": [clean(s) for s in target.get("skills", [])],
-        "requirements": clean(target.get("description", ""), ref["name"])[:4500],
-    }
-
-
-def save_answer(conn, ref, request_id, content):
-    """Only a matching ChatGPT write can close a question. Retries return the original result."""
-    row = require_row(conn.execute(
-        """SELECT q.*,r.target FROM ai_questions q JOIN private_reviews r ON r.id=q.review_id
-        WHERE q.id=? AND r.applicant_id=? AND r.revision=? AND q.share=1""",
-        (request_id, ref["owner"], ref["resume_version"]),
-    ).fetchone())
-    if row["response_id"]:
-        return {"result_id": row["response_id"], "duplicate": True}
-    target = json.loads(row["target"])
-    answer = dict(question=unlock(bytes(row["question"])).decode(), target=target["title"], **content)
-    result = store_result(conn, ref, "chatgpt", "connector", "Resume answer", answer, request_id)
-    conn.execute("UPDATE ai_questions SET response_id=?,local_answer=NULL WHERE id=?", (result["result_id"], request_id))
-    return result
-
-
 def candidate(conn, user, aid, include_file=False):
     fields = ",a.resume,u.name" if include_file else ""
     row = require_row(
@@ -270,46 +229,6 @@ def save_automatic(conn, ref, analysis, personal):
         "Private review" if personal else "Application review",
         content,
     )
-
-
-def enqueue(conn, aid, manual=False):
-    if not manual and setting(conn, "queue") != "1":
-        return
-    now = stamp()
-    conn.execute(
-        """INSERT INTO ai_tasks(id,application_id,resume_version,status,created,updated)
-        SELECT ?,id,resume_version,'Pending',?,? FROM applications WHERE id=? AND length(resume)>0
-        ON CONFLICT(application_id,resume_version) DO NOTHING""",
-        (str(uuid4()), now, now, aid),
-    )
-
-
-TASKS = """ FROM ai_tasks t JOIN applications a ON a.id=t.application_id JOIN jobs j ON j.id=a.job_id
-         LEFT JOIN job_controls b ON b.job_id=j.id WHERE j.owner=? AND t.resume_version=a.resume_version AND length(a.resume)>0 AND COALESCE(b.blocked,0)=0"""
-
-
-def task(conn, user, tid):
-    return require_row(
-        conn.execute("SELECT t.*,a.job_id,j.title " + TASKS + " AND t.id=?", (user, tid)).fetchone()
-    )
-
-
-def release(conn, grant):
-    conn.execute(
-        """UPDATE ai_tasks SET status='Pending',lease_hash=NULL,lease_until=0,lease_owner=NULL
-                   WHERE lease_owner=? AND status='Claimed'""",
-        (grant,),
-    )
-    conn.execute("DELETE FROM ai_grants WHERE id=?", (grant,))
-
-
-def page(conn, query, params, args, key="id"):
-    limit = args.get("limit", 10)
-    rows = conn.execute(query + " ORDER BY " + key + " LIMIT ?", (*params, limit + 1)).fetchall()
-    return {
-        "items": [dict(x) for x in rows[:limit]],
-        "next_cursor": rows[limit - 1]["id"] if len(rows) > limit else None,
-    }
 
 
 DANGER = re.compile(

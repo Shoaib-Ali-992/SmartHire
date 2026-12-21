@@ -39,6 +39,10 @@ def pdf(text=''):
 
 class Workflows(unittest.TestCase):
     def setUp(self):
+        import os
+        legacy=patch.dict(os.environ,SH_API_ONLY_REVIEWS=os.getenv("SH_API_ONLY_REVIEWS","0"))
+        legacy.start()
+        self.addCleanup(legacy.stop)
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.dbfile = Path(scratch.name) / 'smarthire.sqlite3'
