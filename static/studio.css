@@ -131,6 +131,8 @@
 .auth-card form#auth-form{gap:13px}
 .auth-card .field+.field{margin-block-start:0}
 .recovery-page{min-height:100dvh;background:radial-gradient(ellipse at 50% 0%,var(--purple-bg),transparent 70%);display:grid;place-items:center;padding:26px 14px;grid-template-columns:minmax(0,1fr)}
+.signup-address{overflow-wrap:anywhere;font-weight:600;color:var(--ink)}
+#signup-hint{margin:0;line-height:1.5;color:var(--muted)}
 .recovery-page .brand{margin-bottom:24px}
 .recovery-symbol{display:grid;place-items:center;width:44px;height:44px;background:var(--purple-bg);color:var(--accent);border-radius:12px;margin-bottom:14px}
 .recovery-symbol i{font-size:22px}

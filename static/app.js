@@ -80,6 +80,7 @@ document.addEventListener('click', async event=>{
         if(!btn.isConnected)return;
         if(updated.recoveryEnabled){
           sessionInfo.recoveryEnabled=true;
+          if(btn.closest("#auth-form"))return renderAuth();
           return showRecovery('request');
         }
         if(!probe.pending)break;
@@ -220,9 +221,99 @@ async function refreshWorkspace() {
   if (role === "applicant") sessionInfo.workspaceAI = workspace.workspaceAI;
 }
 
+function showSignupCode(pending, resent=false) {
+  if (!pending) return renderAuth('Start sign-up again to get a new code.');
+  promoCode=pending.invite||"";
+  const t=(en,ur)=>urdu?ur:en;
+  const title=t('Verify your email','اپنی ای میل کی تصدیق کریں');
+  document.title=title+' | SmartHire';
+  const accountType=pending.role==='recruiter'?t('Recruiter','ریکروٹر'):t('Applicant','درخواست گزار');
+  app.innerHTML=`<main id="main" class="recovery-page">
+    <div class="auth-container">
+      <a class="brand" href="/"><img src="/static/assets/favicon.png" alt="">SmartHire</a>
+      <section class="auth-card">
+        <span class="recovery-symbol">${icon('envelope-check')}</span>
+        <h2>${title}</h2>
+        <p>${accountType} · <bdi class="signup-address" dir="ltr" translate="no">${e(pending.email)}</bdi></p>
+        <form id="signup-code">
+          <p id="signup-hint" role="status">${resent?t('New code requested. Only the latest code works.','نیا کوڈ طلب کر لیا گیا ہے۔ صرف تازہ ترین کوڈ استعمال کریں۔'):t('Check your inbox or spam folder. Enter the six-digit code here within 10 minutes.','ان باکس یا اسپیم فولڈر چیک کریں۔ چھ ہندسوں کا کوڈ ۱۰ منٹ میں یہاں درج کریں۔')}</p>
+          <div class="auth-label"><label for="signup-pin">${t('Email code','ای میل کوڈ')}</label>
+            <button type="button" class="text-button" id="signup-resend"></button></div>
+          <input class="pin-input" id="signup-pin" name="code" type="text" inputmode="numeric" required
+            aria-describedby="signup-hint" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" dir="ltr" placeholder="000000">
+          <p class="form-error" role="alert" hidden></p>
+          <button type="submit" class="btn primary">${t('Verify & create account','تصدیق کر کے اکاؤنٹ بنائیں')} ${icon('arrow-right')}</button>
+          <button type="button" id="signup-edit" class="text-button">${t('Edit sign-up details','تفصیلات تبدیل کریں')}</button>
+          <button type="button" id="signup-back" class="text-button">${t('Back to sign in','لاگ اِن پر واپس جائیں')}</button>
+        </form>
+      </section>
+    </div>
+  </main>`;
+  const form=document.getElementById('signup-code'), input=form.elements.code;
+  const resend=form.querySelector('#signup-resend'), submit=form.querySelector('[type=submit]');
+  const start=Date.now();
+  let busy=false, locked=pending.locked;
+  function tick(){
+    if(!form.isConnected){clearInterval(timer);return;}
+    const elapsed=Math.floor((Date.now()-start)/1000);
+    const seconds=Math.max(0,pending.resendIn-elapsed);
+    const expired=elapsed>=pending.expiresIn;
+    resend.disabled=busy||seconds>0||expired;
+    resend.textContent=seconds?t(`Resend in ${seconds}s`,`${seconds} سیکنڈ بعد`):t('Resend code','دوبارہ بھیجیں');
+    submit.disabled=input.disabled=busy||locked||expired;
+    if(expired||locked)formError(form,expired?t('Code expired. Edit your details to start again.','کوڈ ختم ہو گیا۔ تفصیلات میں جا کر دوبارہ شروع کریں۔'):t('Too many incorrect codes. Request a new code.','غلط کوششوں کی حد پوری ہو گئی۔ نیا کوڈ منگوائیں۔'));
+    if(expired)clearInterval(timer);
+  }
+  const timer=setInterval(tick,1000);
+  tick();
+  input.focus();
+  async function run(action){
+    if(busy)return;
+    busy=true;
+    const code=input.value;
+    formError(form,'');
+    form.querySelectorAll('button').forEach(b=>b.disabled=true);
+    try {
+      if(action==='resend')return showSignupCode((await post('/register/resend')).pendingSignup,true);
+      if(action==='verify'){
+        sessionInfo=await post('/register/verify',{code});
+        sessionChannel?.postMessage('changed');
+        return await startWorkspace();
+      }
+      sessionInfo=await post('/register/cancel');
+      signUp=action==='edit';
+      renderAuth();
+      const fields=document.getElementById('auth-form').elements;
+      fields.email.value=pending.email;
+      if(signUp){
+        fields.name.value=pending.name;
+        fields.role.value=pending.role;
+        fields.email.select();
+      } else fields.password.focus();
+    } catch(err){
+      if(action==='verify' && err.code===400){
+        const updated=await api('/session').catch(()=>null);
+        locked=!!updated?.pendingSignup?.locked;
+        input.select();
+      }
+      formError(form,urdu && err.code===400?'کوڈ غلط ہے یا اس کی مدت ختم ہو چکی ہے۔ تازہ ترین کوڈ استعمال کریں۔':err.message);
+    } finally {
+      busy=false;
+      form.querySelectorAll('button').forEach(b=>b.disabled=false);
+      tick();
+    }
+  }
+  form.onsubmit=event=>{event.preventDefault();if(!submit.disabled)run('verify');};
+  resend.onclick=()=>run('resend');
+  form.querySelector('#signup-edit').onclick=()=>run('edit');
+  form.querySelector('#signup-back').onclick=()=>run('back');
+}
+
+
 function renderAuth(error = '') {
   clearInterval(polling);
   document.title = (signUp ? 'Create account' : 'Sign in') + ' | SmartHire';
+  const mailOff = signUp && sessionInfo.signupOtp && !sessionInfo.recoveryEnabled;
   const accountChoice = signUp && sessionInfo.recruiterSignup ? `
     <fieldset class="account-types">
       <legend>Account type</legend>
@@ -263,7 +354,9 @@ function renderAuth(error = '') {
               <label class="field" id="invite-field">Referral code (optional)
               <input type="text" name="invite" value="${e(promoCode)}" dir="ltr" spellcheck="false" maxlength="180" autocomplete="off" placeholder="SH-…"></label>`:''}
             <p class="form-error" role="alert" ${error ? '' : 'hidden'}>${escapeHtml(error)}</p>
-            <button class="btn primary" type="submit">${signUp ? 'Create account' : 'Sign in'} ${icon('arrow-right')}</button>
+            ${mailOff?`<p class="mail-off" role="status">${urdu?'تصدیقی ای میل فی الحال دستیاب نہیں۔ کچھ دیر بعد کوشش کریں۔':'Sign-up email is temporarily unavailable. Please try again later.'}</p>
+              ${sessionInfo.canRetryMail?'<button type="button" id="retry-delivery" class="btn secondary">Check again</button>':''}`:
+              `<button class="btn primary" type="submit">${signUp ? (sessionInfo.signupOtp?(urdu?'تصدیقی کوڈ بھیجیں':'Send verification code'):'Create account') : 'Sign in'} ${icon('arrow-right')}</button>`}
           </form>
           <p class="auth-switch">${signUp ? 'Already registered?' : 'New to SmartHire?'} <button type="button" class="text-button" data-action="auth-toggle">${signUp ? 'Sign in' : 'Create an account'}</button></p>
           ${!signUp && sessionInfo.googleEnabled ? '<a class="btn secondary" href="/auth/google">Sign in with Google</a>' : ''}
@@ -277,6 +370,7 @@ function renderAuth(error = '') {
 }
 
 async function submitAuth(form) {
+  if(form.querySelector(".mail-off"))return;
   const submit = form.querySelector('[type="submit"]');
   submit.disabled = true;
   formError(form, '');
@@ -284,6 +378,9 @@ async function submitAuth(form) {
     const logged = await api(signUp ? '/register' : '/login', {
       method: 'POST', body: Object.fromEntries(new FormData(form)),
     });
+    if(logged.pendingSignup){
+      return showSignupCode(logged.pendingSignup);
+    }
     if(logged.challenge) return otpDialog();
     sessionInfo=logged;
     const referred=signUp && form.elements.invite?.value.trim();
@@ -388,6 +485,8 @@ async function bootstrap() {
     }
     if (sessionInfo.user) {
       await startWorkspace();
+    } else if (sessionInfo.pendingSignup && !signUp && !location.hash && location.pathname!=='/demo') {
+      showSignupCode(sessionInfo.pendingSignup);
     } else if (location.pathname === '/demo' && sessionInfo.demoEnabled) {
       demo = true;
       role = ['admin','recruiter'].find(r=>r===new URLSearchParams(location.search).get('role')) || 'applicant';

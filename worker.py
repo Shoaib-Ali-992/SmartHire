@@ -19,6 +19,7 @@ from uuid import uuid4
 from db import application_event, connect, initialize, json_text, write
 from screening import ResumeError, extract_text
 import account_access as access
+import signup
 from server import now, queue_email
 from storage import unlock, protect, daily_backup, file_key
 
@@ -332,13 +333,24 @@ def main():
     smtp_enabled = bool(os.getenv("SMTP_HOST") and os.getenv("SMTP_FROM"))
     otp_enabled = bool(os.getenv("BREVO_API_KEY") and os.getenv("SMTP_FROM"))
     retention_days = int(os.getenv("SH_RESUME_RETENTION_DAYS", "0"))
+    next_cleanup = 0
     last_maintenance = None
     LOG.info("SmartHire worker started. Email delivery %s.", "enabled" if smtp_enabled or otp_enabled else "disabled")
     while True:
         with closing(connect(path)) as conn:
             conn.execute("""INSERT INTO worker_health VALUES ('main',?) ON CONFLICT(id)
                          DO UPDATE SET updated=excluded.updated""", (int(time.time()),))
-            work_found = screen_one(conn)
+            if time.time() >= next_cleanup:
+                with write(conn):
+                    conn.execute("DELETE FROM pending_signups WHERE expires<=?",(int(time.time()),))
+                next_cleanup = time.time()+60
+            if not otp_enabled and os.getenv("SH_MAIL_READY"):
+                otp_enabled = recheck_mail()
+            work_found = False
+            if smtp_enabled or otp_enabled:
+                work_found = signup.mail_one(conn, dispatch_mail)
+                work_found = mail_one(conn) or work_found
+            work_found = screen_one(conn) or work_found
             work_found = review_one(conn) or work_found
             work_found = answer_one(conn) or work_found
             work_found = review_jobs.process(conn) or work_found
@@ -355,10 +367,6 @@ def main():
                 if smtp_enabled:
                     enqueue_digest(conn, current - timedelta(days=1), current)
                 last_maintenance = current
-            if not otp_enabled and os.getenv("SH_MAIL_READY"):
-                otp_enabled = recheck_mail()
-            if smtp_enabled or otp_enabled:
-                work_found = mail_one(conn) or work_found
         if args.once:
             return
         if not work_found:

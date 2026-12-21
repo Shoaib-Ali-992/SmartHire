@@ -51,8 +51,8 @@ def main():
         env.update(
             SH_SETUP_CODE=secrets.token_urlsafe(40),
             SH_TRUSTED_HOSTS="127.0.0.1",
-            SMTP_HOST="",
-            SMTP_FROM="",
+            SMTP_HOST="smtp.invalid",
+            SMTP_FROM="no-reply@example.test",
         )
         service = subprocess.Popen(
             [
@@ -159,6 +159,13 @@ def main():
                     password=secrets.token_urlsafe(22),
                 ),
             )
+            # No mail worker or outbound delivery in this isolated TLS fixture.
+            import account_access, signup, sqlite3
+            from contextlib import closing
+            with closing(sqlite3.connect(env["SH_DATABASE"])) as db:
+                challenge = db.execute("SELECT challenge FROM pending_signups").fetchone()[0]
+            pin = signup.code(account_access.recovery_seed(env["SH_SECRET_KEY"]),challenge)
+            assert post(c, "register/verify", dict(code=pin))["user"]["verified"]
             page = c.get(url + "/oauth/authorize", params={"resume": resume})
             consent = re.search('name="consent" value="([^"]+)"', page.text).group(1)
             redir = c.post(

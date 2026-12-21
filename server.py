@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from hashlib import sha256
 import account_access as access
+import signup
 import io
 import json
 import os
@@ -176,6 +177,9 @@ def create_app(overrides=None):
     )
     if overrides:
         app.config.update(overrides)
+    # Only offline development and test fixtures can create accounts without email.
+    app.config["SIGNUP_OTP"] = (not (development or app.testing) or access.email_ready(app.config)
+                                or os.getenv("SH_DEPLOYMENT") == "railway")
     embedded_preview = app.config["DEMO_ENABLED"] and app.config["PREVIEW_EMBED"]
     if embedded_preview:
         app.config.update(
@@ -353,6 +357,8 @@ def create_app(overrides=None):
             "chatFirst": ai_providers.preference(db(), "private") == "chatgpt",
             "chatReview": bool(user and user["role"] != "admin" and ai_web.chat_ready(db(), app)),
             "recruiterSignup": not user,
+            "signupOtp": app.config["SIGNUP_OTP"],
+            "pendingSignup": signup.status(db(), session.get("signup")) if not user else None,
             "recoveryEnabled": access.email_ready(app.config),
             "canRetryMail": bool(os.getenv("SH_MAIL_READY")),
             "sourceAvailable": not user and bool(app.config["DOWNLOADS"]),
@@ -432,6 +438,48 @@ def create_app(overrides=None):
             raise ApiError("Email or password is incorrect.", 401)
         return jsonify(login_step(user))
 
+    def signup_limits(email):
+        if not access.email_ready(app.config):
+            raise ApiError("Sign-up email is temporarily unavailable. Please try again later.",503)
+        try:
+            limit("signup-wait", email, 1, signup.COOLDOWN)
+        except ApiError as error:
+            raise ApiError("Please wait one minute between code requests for this email.",429) from error
+        limit("signup-email", access.canonical(email), 4, 3600)
+
+    @app.post("/api/register/resend")
+    def resend_signup():
+        require_signed_out()
+        limit("signup-resend-ip", request.remote_addr or "", 20, 3600)
+        ticket = session.get("signup")
+        pending = signup.status(db(), ticket)
+        if not pending:
+            raise ApiError("Start sign-up again to get a new code.",409)
+        signup_limits(pending["email"])
+        signup.resend(db(), ticket, ApiError)
+        return jsonify(pendingSignup=signup.status(db(), ticket)),202
+
+    @app.post("/api/register/cancel")
+    def cancel_signup():
+        require_signed_out()
+        ticket = session.pop("signup", None)
+        if ticket:
+            with write(db()):
+                db().execute("DELETE FROM pending_signups WHERE id=?", (ticket,))
+        return jsonify(session_payload(None))
+
+    @app.post("/api/register/verify")
+    def verify_signup():
+        require_signed_out()
+        limit("verify-signup-ip", request.remote_addr or "", 40, 900)
+        supplied = required_string(json_body(), "code", 6)
+        if not re.fullmatch(r"[0-9]{6}", supplied):
+            raise ApiError("Enter a six-digit code.")
+        user = signup.complete(db(), session.get("signup"), supplied, app.secret_key, now(), ApiError)
+        if not user:
+            raise ApiError(signup.INVALID)
+        return jsonify(log_in(user)),201
+
     @app.post("/api/register")
     def register():
         require_signed_out()
@@ -447,6 +495,12 @@ def create_app(overrides=None):
             raise ApiError("Select a valid role.")
         promoter = access.referrer(db(), body.get("invite", ""), email,
                                    app.config["RECRUITER_INVITE"], ApiError)
+        if app.config["SIGNUP_OTP"]:
+            signup_limits(email)
+            ticket = signup.begin(db(),session.get("signup"),email,role,name,
+                                  generate_password_hash(password),promoter,ApiError)
+            session["signup"] = ticket
+            return jsonify(pendingSignup=signup.status(db(), ticket)),202
         identity = str(uuid4())
         password_hash = generate_password_hash(password)
         try:

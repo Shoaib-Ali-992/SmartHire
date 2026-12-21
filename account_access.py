@@ -12,6 +12,14 @@ MONTHLY_MAX = 10
 SUBJECT = "Your SmartHire password reset code"
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS pending_signups(
+ id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, role TEXT NOT NULL CHECK(role IN ('applicant','recruiter')),
+ name TEXT NOT NULL, password_hash TEXT NOT NULL, promoter TEXT REFERENCES users(id) ON DELETE SET NULL,
+ issued INTEGER NOT NULL, expires INTEGER NOT NULL, challenge TEXT UNIQUE NOT NULL,
+ attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL,
+ sends INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS signup_expiry ON pending_signups(expires);
 CREATE TABLE IF NOT EXISTS recovery_codes(
  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, challenge TEXT UNIQUE NOT NULL,
  version INTEGER NOT NULL, expires INTEGER NOT NULL, attempts INTEGER NOT NULL
@@ -96,7 +104,10 @@ def profile(c, uid):
         code = "SH-"+base64.b32encode(secrets.token_bytes(8)).decode().rstrip("=")
         c.execute("INSERT INTO referral_accounts(owner,code) VALUES(?,?) ON CONFLICT(owner) DO NOTHING",(uid,code))
         row = c.execute("SELECT * FROM referral_accounts WHERE owner=?", (uid,)).fetchone()
-    pending = c.execute("SELECT count(*) n FROM referral_signups WHERE promoter=? AND state='pending'",(uid,)).fetchone()
+    pending = c.execute("""SELECT
+        (SELECT count(*) FROM referral_signups WHERE promoter=? AND state='pending') +
+        (SELECT count(*) FROM pending_signups WHERE promoter=? AND expires>? AND attempts<5) AS n""",
+        (uid,uid,int(time.time()))).fetchone()
     return dict(code=row["code"],balance=row["credits"],earned=row["earned"],pending=pending["n"],
                 reward=REWARD,monthly=MONTHLY_MAX)
 
@@ -129,6 +140,9 @@ def verified(c, uid, secret):
     if not row:
         return
     owner = row["promoter"]
+    if c.execute("SELECT 1 FROM members WHERE user_id=? AND (suspended=1 OR administrator=1)",
+                 (owner,)).fetchone():
+        return
     email = c.execute("SELECT email FROM users WHERE id=?", (uid,)).fetchone()["email"]
     # Prevent repeated rewards via account deletion, re-registration or an email alias.
     tag = hmac.digest(secret.encode(), ("ref-v1:"+canonical(email)).encode(), "sha256").hex()
