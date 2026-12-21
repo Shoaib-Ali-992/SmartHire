@@ -66,7 +66,7 @@ function planItems(candidate) {
   return [
     ...['gap','evidence','presentation'].map((key,i)=>{
       const edit=edits.find(x=>x.kind===key)||edits[i];
-      return [key,edit?.title||'Review the example',edit?.action||'Check the details against your original file.',edit?.example];
+      return [key,edit?.title||'Review the example',edit?.action||'Check the details against your original file.',candidate.studio ? null : edit?.example];
     }),
     ['practice','Rehearse a specific example',focus?.question,focus?.outline],
     ['followup','Prepare for a follow-up',focus?.follow_up||'What would you do differently next time?','Explain a decision, one alternative and the evidence you used.'],

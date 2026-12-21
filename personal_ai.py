@@ -4,6 +4,7 @@ import os
 import re
 import time
 import review_jobs as jobs
+import resume_studio as studio
 from uuid import uuid4
 
 from flask import jsonify, request, session
@@ -155,32 +156,38 @@ def models(p, key):
 
 def generate(p, model, key, prompt):
     guide = GUIDE
-    if isinstance(prompt, jobs.ReportPrompt):
+    structured = isinstance(prompt, studio.DraftPrompt) or isinstance(prompt, jobs.ReportPrompt) and studio.enabled()
+    if structured:
+        guide = studio.RULES if isinstance(prompt, studio.DraftPrompt) else studio.REVIEW
+    elif isinstance(prompt, jobs.ReportPrompt):
         guide = ("You are a resume coach. " + GUIDE[GUIDE.index("Treat submitted"):GUIDE.index("For interviews put")]
                  + jobs.INSTRUCTION + "the language specified by the top-level question. Omit Markdown fences.")
     base, auth = SERVICES[p][1], headers(p, key)
+    def send(url, auth, body):
+        return P.request_json(url, auth, body, **({"read_timeout": 75} if structured else {}))
     if p in ("openai", "xai"):
-        doc = P.request_json(base + "/responses", auth, dict(
-            model=model, instructions=guide, input=prompt, store=False, max_output_tokens=4000))
+        doc = send(base + "/responses", auth, dict(
+            model=model, instructions=guide, input=prompt, store=False, max_output_tokens=7000 if structured else 4000))
         incomplete = doc.get("status") == "incomplete"
         parts = [part.get("text") for msg in doc.get("output", []) if msg.get("type") == "message"
                  for part in msg.get("content", []) if part.get("type") == "output_text"]
     elif p == "gemini":
-        doc = P.request_json(base + "/models/" + model + ":generateContent", auth, {
+        doc = send(base + "/models/" + model + ":generateContent", auth, {
             "systemInstruction": {"parts": [{"text": guide}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"maxOutputTokens": 4000},
+            "generationConfig": {"maxOutputTokens": 7000 if structured else 4000,
+                                 **({"responseMimeType": "application/json"} if structured else {})},
         })
         incomplete = doc["candidates"][0].get("finishReason") == "MAX_TOKENS"
         parts = [x.get("text") for x in doc["candidates"][0]["content"]["parts"] if not x.get("thought")]
     elif p == "anthropic":
-        doc = P.request_json(base + "/messages", auth, dict(
-            model=model, system=guide, messages=[dict(role="user", content=prompt)], max_tokens=4000))
+        doc = send(base + "/messages", auth, dict(
+            model=model, system=guide, messages=[dict(role="user", content=prompt)], max_tokens=6200 if structured else 4000))
         incomplete = doc.get("stop_reason") == "max_tokens"
         parts = [x.get("text") for x in doc["content"] if x.get("type") == "text"]
     else:
-        doc = P.request_json(base + "/chat/completions", auth, dict(
-            model=model, max_tokens=3000,
+        doc = send(base + "/chat/completions", auth, dict(
+            model=model, max_tokens=5200 if structured else 3000,
             messages=[dict(role="system", content=guide), dict(role="user", content=prompt)]))
         incomplete = doc["choices"][0].get("finish_reason") in ("length","max_tokens")
         parts = [doc["choices"][0]["message"]["content"]]
@@ -292,6 +299,7 @@ def setup(app, db, require, limit):
             jobs.configure(c, row["sid"], body)
         return jsonify(settings(c, app, user))
 
+    @app.post("/api/personal-ai/draft", defaults={"kind": "draft", "record_id": None})
     @app.post("/api/personal-ai/job", defaults={"kind": "job", "record_id": None})
     @app.post("/api/personal-ai/test", defaults={"kind": "test", "record_id": None})
     @app.post("/api/personal-ai/practice", defaults={"kind": "practice", "record_id": None})
@@ -307,11 +315,27 @@ def setup(app, db, require, limit):
         ephemeral = record_id is None
         if not test and (user["role"] == "admin" or (ephemeral and user["role"] != ("recruiter" if kind == "job" else "applicant"))):
             raise ApiError("Open your own workspace.", 403)
-        question = TEST_QUESTION if test else required_string(body, "question", 7000 if ephemeral else 800)
+        writing = kind == "draft" and ephemeral
+        if writing:
+            notes = body.get("notes")
+            if not isinstance(notes, dict):
+                raise ApiError("Enter a target role and a few facts.")
+            clean = {}
+            for field, cap in {**studio.LIMITS, "target":100}.items():
+                value = notes.get(field, "")
+                if not isinstance(value, str) or len(value)>cap:
+                    raise ApiError("Check the length of your resume notes.")
+                if value.strip():
+                    clean[field] = R.clean(value.strip(), user["name"])
+            if not clean.get("target") or len(clean) < 2:
+                raise ApiError("Enter a target role and at least one skill, qualification or example.")
+            question = "Draft a resume only from these facts."
+        else:
+            question = TEST_QUESTION if test else required_string(body, "question", 7000 if ephemeral else 800)
         try:
             R.validate_strings(question)
             if ephemeral:
-                data, name = {}, "" if test else user["name"]
+                data, name = clean if writing else {}, "" if test else user["name"]
             else:
                 data, name = record(c, user, kind, rid, body.get("version"), True)
         except (R.Refused, ResumeError):
@@ -350,13 +374,27 @@ def setup(app, db, require, limit):
             prompt = json.dumps(dict(data=data, question=question), ensure_ascii=False, indent=1)
             if key in prompt:
                 raise ApiError("Remove credentials from your question or document.")
-            answer = checked_call(generate, p, row["model"], key, R.clean(prompt, name))
+            answer = checked_call(generate, p, row["model"], key,
+                                  studio.DraftPrompt(prompt) if writing else R.clean(prompt, name))
             questions = [s[2:].strip()[:600] for s in answer.splitlines() if s.startswith("Q>") and s[2:].strip()][:12]
             fields = dict(question=question, resume_summary=answer, interview_questions=questions, model=row["model"])
             with write(c):
                 now = current(c, user)
                 if not now or now["revision"] != row["revision"] or now["busy_until"] != lease:
                     raise ApiError("Session or key changed. Reply discarded.", 409)
+                if writing:
+                    try:
+                        evidence = "\n".join(v for k,v in clean.items() if k != "target")
+                        draft = studio.draft(studio.parse(answer), evidence)
+                        # Do not populate unprovided history or lose supplied notes.
+                        for field in studio.LIMITS:
+                            if field == "skills" and clean.get(field):
+                                draft["draft"][field] = clean[field]
+                            elif field not in ("skills", "summary"):
+                                draft["draft"][field] = (draft["draft"][field] or clean[field]) if clean.get(field) else ""
+                    except (R.Refused, ValueError, KeyError, TypeError, RecursionError):
+                        raise ApiError("The provider returned an incomplete or unsupported draft. Your notes are unchanged.", 502) from None
+                    return jsonify(**draft, provider=p, model=row["model"])
                 if ephemeral:
                     return jsonify(answer=answer, questions=questions, provider=p, model=row["model"])
                 try:

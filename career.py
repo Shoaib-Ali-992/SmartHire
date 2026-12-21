@@ -147,12 +147,12 @@ def rewrite(line):
 def documents(fields):
     title = fields.get('target') or 'your open position'
     skills = fields.get('skills', '')
-    examples = [x.strip(' •-') for x in fields.get('work', '').splitlines() if x.strip(' •-')][:14]
-    values = similarity(title + ' ' + skills, examples)
-    ordered = sorted(zip(values, examples), reverse=True)
-    best = ordered[0][1] if ordered else ''
+    def entries(key):
+        return [x.strip(' •-') for x in fields.get(key, '').splitlines() if x.strip(' •-')]
+    examples = entries('work') + entries('projects')
+    best = examples[0] if examples else ''
     name = fields.get('name', '')
-    summary = fields.get('summary') or (f'{title} candidate with experience in {skills}.' if skills else '')
+    summary = fields.get('summary', '')
     company = fields.get('company', '')
     cover = (
         f'Dear {"Hiring Team at " + company if company else "Hiring Team"},\n\n'
@@ -163,18 +163,17 @@ def documents(fields):
         + '\n\nI would welcome the opportunity to discuss how I approached this work and how I could contribute to your team.'
         f' Thank you for considering my application.\n\nSincerely,\n{name}'
     )
-    resume = [
-        (name, 'name'),
-        (fields.get('contact', ''), 'contact'),
-        ('Profile', 'h'),
-        (summary, 'text'),
-        ('Skills', 'h'),
-        (skills, 'text'),
-        ('Experience and projects', 'h'),
-    ]
-    resume += [('• ' + x, 'text') for _, x in ordered]
-    resume.extend([('Education', 'h'), (fields.get('education', ''), 'text')])
-    return dict(resume=resume, cover=cover, rewrites=[rewrite(x) for _, x in ordered[:5]])
+    resume = [(name, 'name'), (fields.get('target', ''), 'role'), (fields.get('contact', ''), 'contact')]
+    for heading, value in [('Professional summary', summary), ('Skills', skills)]:
+        if value:
+            resume.extend([(heading, 'h'), (value, 'text')])
+    for key, heading in [('work','Experience'), ('projects','Projects'), ('education','Education'),
+                         ('certifications','Certifications'), ('achievements','Achievements')]:
+        rows = entries(key)
+        if rows:
+            resume.append((heading, 'h'))
+            resume.extend([(x if key == 'education' else '• ' + x, 'text') for x in rows])
+    return dict(resume=resume, cover=cover, rewrites=[rewrite(x) for x in entries('work')[:5]])
 
 
 def render_pdf(data, kind, theme):
@@ -186,7 +185,7 @@ def render_pdf(data, kind, theme):
     for text, level in items:
         if not text:
             continue
-        heading = level in ('name', 'h')
+        heading = level in ('name', 'h', 'role')
         size = 23 if level == 'name' else 13 if heading else 10.5
         style = ParagraphStyle(
             level,
@@ -327,7 +326,7 @@ def render_docx(data, kind, theme):
     paragraphs = []
     for value, style in parts:
         size = {'name': 38, 'h': 26, 'contact': 20}.get(style, 22)
-        attrs = f'<w:b/><w:color w:val="{color}"/>' if style in ('name', 'h') else ''
+        attrs = f'<w:b/><w:color w:val="{color}"/>' if style in ('name', 'h', 'role') else ''
         for line in value.splitlines():
             safe = escape(re.sub('[\\x00-\\x08\\x0b-\\x1f]', '', line))
             paragraphs.append(f'<w:p><w:pPr><w:spacing w:after="130"/></w:pPr><w:r>'

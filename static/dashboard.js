@@ -23,7 +23,7 @@ function upcomingInterviews(applications) {
 function resumeSpotlight() {
   const file = demo ? demoReview : state.savedResume;
   const review = file?.review;
-  const ready = review?.processing === 'Ready';
+  const ready = review?.processing === 'Ready' && (!sessionInfo.apiOnly || demo || Number.isFinite(review.writingScore));
   const score = demo ? privateResult?.detail?.coaching?.rating?.score : review?.writingScore;
   const rated = ready && Number.isFinite(score) && score >= 0 && score <= 100;
   let title = 'Get your first resume review';
@@ -37,6 +37,10 @@ function resumeSpotlight() {
     title = 'Check your resume file';
     description = 'Open the upload details to see what went wrong and replace your file.';
     label = 'Check file';
+  } else if (review && sessionInfo.apiOnly && review.processing==='Ready' && !['Queued','Running','Retrying'].includes(review.automatic)) {
+    title = 'Your resume is saved';
+    description = 'Open your resume to set up or retry the API review.';
+    label = 'Review saved resume';
   } else if (review) {
     title = 'Reviewing your resume';
     description = 'Your review will appear here when it’s ready.';
@@ -61,6 +65,8 @@ function resumeSpotlight() {
   </section>`;
 }
 
+function readyForPlan(review) { return review?.processing==='Ready' && (!sessionInfo.apiOnly || Number.isFinite(review.writingScore)); }
+
 function applicantHome() {
   const first = demo ? '' : sessionInfo.user.name.trim().split(/\s+/)[0];
   const applications = state.candidates.filter(c => c.mine).sort(sortNewest);
@@ -72,7 +78,7 @@ function applicantHome() {
   const available = jobs.filter(j => !applied.has(j.id)).sort((a,b) =>
     (a.deadline || '9999').localeCompare(b.deadline || '9999') || Date.parse(b.created)-Date.parse(a.created));
   const review = state.savedResume?.review;
-  const progress = review?.processing === 'Ready' ? Number(review.completed) : null;
+  const progress = readyForPlan(review) ? Number(review.completed) : null;
   const stats = [
     ['Open roles',jobs.length,'briefcase','purple','browse'],
     ['Saved jobs',saved.length,'bookmark','orange','saved'],

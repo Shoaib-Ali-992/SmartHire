@@ -17,6 +17,7 @@ import click
 import identity as auth
 import features
 import review_jobs
+import resume_studio as studio
 import workspace_ai
 import ai_web, ai_records, ai_providers
 from storage import file_key, protect, unlock, scan, snapshot as backup_database
@@ -338,6 +339,7 @@ def create_app(overrides=None):
         if details:
             details["verified"] = bool(user["verified"]) or not app.config["MAIL_ENABLED"]
         return {
+            "apiOnly": studio.enabled(),
             "googleEnabled": auth.google_enabled(),
             "mailEnabled": app.config["MAIL_ENABLED"],
             "user": details,
@@ -624,7 +626,9 @@ def create_app(overrides=None):
                     summary = dict(review)
                     report = summary.pop("result")
                     if report and review["processing"] == "Ready":
-                        summary["writingScore"] = json.loads(report).get("coaching", {}).get("rating", {}).get("score")
+                        metadata = json.loads(report)
+                        if not studio.enabled() or metadata.get("apiOnly") and job and job["status"] == "Ready":
+                            summary["writingScore"] = metadata.get("coaching", {}).get("rating", {}).get("score")
                     data["savedResume"]["review"] = {
                         "automatic": job["status"] if job else None,
                         **summary,
@@ -639,6 +643,11 @@ def create_app(overrides=None):
         source = request.form.get("application")
         if not source:
             filename, kind, data = get_upload()
+            if studio.enabled():
+                try:
+                    extract_text(kind, data)
+                except ResumeError as exc:
+                    raise ApiError(str(exc)) from None
         previous = request.form.get("previous", "")
         revision = str(uuid4())
         with write(db()):
@@ -678,7 +687,8 @@ def create_app(overrides=None):
             )
             db().execute("DELETE FROM private_reviews WHERE applicant_id=?", (user["id"],))
             if source:
-                schedule_review(user["id"], revision, target)
+                if not studio.enabled():
+                    schedule_review(user["id"], revision, target)
             elif "target" in request.form:
                 try:
                     target = review_target(json.loads(request.form["target"]))
@@ -754,7 +764,7 @@ def create_app(overrides=None):
         ):
             raise ApiError("Use up to 25 skills of at most 65 characters each.")
         skills = list({item.strip().casefold(): item.strip() for item in skills}.values())
-        if skills:
+        if skills or (studio.enabled() and body.get("title")):
             title = required_string(body, "title", 100)
         elif body.get("title"):
             raise ApiError("Add at least one required skill for this role.")
@@ -770,13 +780,14 @@ def create_app(overrides=None):
         existing = (
             db()
             .execute(
-                "SELECT id,processing FROM private_reviews WHERE applicant_id=? AND revision=? AND target=?",
+                "SELECT id,processing,result FROM private_reviews WHERE applicant_id=? AND revision=? AND target=?",
                 (user_id, revision, target),
             )
             .fetchone()
         )
         if existing and existing["processing"] != "Needs attention":
-            return existing["id"]
+            if not studio.enabled() or existing["processing"] != "Ready" or json.loads(existing["result"]).get("apiOnly"):
+                return existing["id"]
         features.consume(db(), user_id, "Reviews")
         review_id = str(uuid4())
         db().execute("DELETE FROM private_reviews WHERE applicant_id=?", (user_id,))
@@ -816,6 +827,16 @@ def create_app(overrides=None):
         if row["processing"] != "Ready":
             raise ApiError("This review is not ready yet.", 409)
         report = json.loads(row["result"])
+        if studio.enabled():
+            detail = studio.read_report(db(), user["id"], str(review_id))
+            if not detail:
+                raise ApiError("No completed API review for this file. Run an AI review first.", 409)
+            from screening import resume_name, EMAIL, phone_numbers
+            file = private_resume(user, row["revision"])
+            raw = extract_text(file["kind"], file["resume"])
+            report = dict(studio=detail, ats=report.get("ats", {}), matched=report.get("ats", {}).get("matched", []),
+                          profile=dict(name=resume_name(raw,user["name"]), emails=EMAIL.findall(raw)[:2],
+                                       phones=phone_numbers(raw)[:2]))
         # Older reviews lack the checklist. Never substitute a newer resume or overwrite a saved review.
         if "ats" not in report:
             from career import compatibility

@@ -287,6 +287,7 @@ function rememberEdits(event) {
   const form = event.target.form;
   if (!form || leaving || (event.type === 'change' && !event.isTrusted)) return;
   if (form.dataset.sh === 'writer') {
+    if(sessionInfo.apiOnly && !demo)return;
     writerDraft = Object.fromEntries(new FormData(form));
     const hint = document.querySelector('[data-writer-hint]');
     if (hint) hint.innerHTML = '<span>Changes kept in this tab. Create drafts to refresh the preview.</span>';
@@ -336,6 +337,7 @@ window.addEventListener('beforeunload', event => {
   event.returnValue = true;
 });
 function builderPage() {
+  if(sessionInfo.apiOnly && !demo)return studioEditor();
   const profile = state.hub.profile;
   const data = writerDraft || writer?.fields || {
     name: sessionInfo.user?.name,
@@ -410,7 +412,8 @@ function paintWriter() {
           !demo && sessionInfo.personalAI ? tool('Write with API','ai-compose','stars','btn secondary','cover'):''),
     );
 }
-formHandlers.writer = async (fields) => {
+formHandlers.writer = async (fields,_,form) => {
+  if(sessionInfo.apiOnly && !demo)return writeStudio(form);
   const pending = writerDraft;
   const before = writer;
   const result = await post('/tools/documents', fields);
@@ -519,7 +522,7 @@ formHandlers.ats = async (_, id, form, data) => {
   if (!form.isConnected) return;
   const target = $sh('#ats-output');
   target.assessment = result;
-  target.innerHTML = atsFindings(result) + personalAction('ats') + tool('Review with ChatGPT','coach-ats','chat-square-text','btn primary') +
+  target.innerHTML = atsFindings(result) + personalAction('ats') + (sessionInfo.apiOnly?'':tool('Review with ChatGPT','coach-ats','chat-square-text','btn primary')) +
     `<details><summary>Preview extracted text</summary><pre>${e(result.preview)}</pre></details><small>Different tracking systems may read the same document differently.</small>`;
 };
 let matches = [];
@@ -628,6 +631,7 @@ formHandlers['start-mock'] = (data) => {
   ]);
 };
 function feedbackBlock(r) {
+  if(r.aiText)return `<div class="ai-text" dir="auto" translate="no">${feedbackView.render(r.aiText)}</div>`;
   return (
     pct('Practice score', r.score) +
     Object.entries(r.metrics)
@@ -650,7 +654,7 @@ function paintPractice() {
         `<h3>${e(last.question)}</h3><p>${e(last.answer)}</p>` +
           tool(q ? 'Next question' : 'View report', 'next', 'arrow-right', 'btn primary'),
       ),
-      card('Quick structure check', feedbackBlock(last) + personalAction('feedback') + tool('Review answer with ChatGPT','coach-answer','chat-square-text','btn primary')),
+      last.aiText ? card('AI feedback',feedbackBlock(last)) : card('Quick structure check', feedbackBlock(last) + personalAction('feedback') + tool('Review answer with ChatGPT','coach-answer','chat-square-text','btn primary')),
     );
   } else if (q) {
     target.innerHTML = split(
@@ -676,11 +680,11 @@ function paintPractice() {
   } else {
     target.innerHTML = card(
       'Practice report',
-      pct('Average practice score', Math.round(s.rounds.reduce((a, b) => a + b.score, 0) / s.rounds.length)) +
+      (s.rounds[0].aiText ? '' : pct('Average practice score', Math.round(s.rounds.reduce((a, b) => a + b.score, 0) / s.rounds.length))) +
         s.rounds
           .map(
             (r, i) =>
-              `<details><summary>${i + 1}. ${e(r.question)} · ${r.score}/100</summary><p>${e(r.answer)}</p>${feedbackBlock(r)}</details>`,
+              `<details><summary>${i + 1}. ${e(r.question)}${r.aiText?'':' · '+r.score+'/100'}</summary><p>${e(r.answer)}</p>${feedbackBlock(r)}</details>`,
           )
           .join('') +
         actionRow(
@@ -690,9 +694,24 @@ function paintPractice() {
     );
   }
 }
-formHandlers.answer = async (data) => {
+formHandlers.answer = async (data, id, form) => {
   const s = practiceSession,
     question = s.questions[s.rounds.length];
+  if(sessionInfo.apiOnly && !demo){
+    const config=await api('/personal-ai');
+    if(!form.isConnected || s!==practiceSession || leaving)return;
+    if(!config.active)throw Error('Connect your personal API key to get interview feedback.');
+    const provider=config.options[config.active.provider]+' · '+config.active.model;
+    if(!confirm('Send this interview question and your answer to '+provider+'? Provider charges may apply.'))return;
+    const prompt='Coach this interview answer. Give specific strengths, missing evidence, a STAR rewrite using only supplied facts, and one follow-up question. Use headings and bullets. Respond in '+(urdu?'Urdu':'English')+'.\nQuestion: '+question+'\nAnswer: '+data.answer;
+    const reply=await post('/personal-ai/practice',{question:prompt,revision:config.active.revision,consent:true});
+    if(!form.isConnected || s!==practiceSession || leaving)return;
+    if(form.elements.answer.value.trim()!==data.answer.trim())throw Error('Answer changed. Submit the updated answer for review.');
+    s.rounds.push({question,answer:data.answer,aiText:reply.answer});
+    s.feedback=true;
+    paintPractice();
+    return;
+  }
   const result = await post('/tools/answer', { topic: s.title, question, answer: data.answer });
   if (s !== practiceSession) return;
   s.rounds.push({ ...result, question, answer: data.answer });
@@ -713,7 +732,7 @@ toolHandlers['practice-report'] = () =>
     [
       practiceSession.title,
       dateLabel(stamp(), true),
-      ...practiceSession.rounds.flatMap((r) => [
+      ...practiceSession.rounds.flatMap((r) => r.aiText ? ['', r.question, r.answer, r.aiText] : [
         '',
         r.question,
         r.answer,
@@ -1447,6 +1466,65 @@ toolHandlers.preview = async (_, btn) => {
 
 // Locale entries apply to interface text only. User documents and employer content retain their original language.
 const translations = {
+  "AI resume review": "اے آئی سے سی وی کا جائزہ",
+  "Upload new resume": "نئی سی وی اپ لوڈ کریں",
+  "Upload your resume": "اپنی سی وی اپ لوڈ کریں",
+  "Resume studio": "سی وی اسٹوڈیو",
+  "Build from notes": "نوٹس سے بنائیں",
+  "Upload your resume or start with a few notes.": "سی وی اپ لوڈ کریں یا چند نوٹس سے آغاز کریں۔",
+  "Choose a resume or drop it here": "سی وی منتخب کریں یا فائل یہاں چھوڑیں",
+  "PDF or DOCX · Up to 5 MB": "پی ڈی ایف یا ورڈ، زیادہ سے زیادہ ۵ ایم بی",
+  "Analyze your saved resume": "اپنی محفوظ سی وی کا جائزہ لیں",
+  "Connect a provider to run AI analysis": "اے آئی تجزیے کے لیے اپنا فراہم کنندہ منسلک کریں",
+  "Analyze resume": "سی وی کا تجزیہ کریں",
+  "Replace and analyze": "فائل بدلیں اور تجزیہ کریں",
+  "Private to your account. Saving alone never calls a provider.": "یہ فائل صرف آپ دیکھ سکتے ہیں۔ صرف محفوظ کرنے پر فائل فراہم کنندہ کو نہیں بھیجی جاتی۔",
+  "Inside your report": "رپورٹ میں کیا ہے",
+  "Score breakdown": "اسکور کی تفصیل",
+  "See what earned points across five writing criteria.": "پانچ معیاروں پر تحریر کے نمبر اور ان کی وجہ دیکھیں۔",
+  "Editable ATS resume": "قابلِ ترمیم اے ٹی ایس سی وی",
+  "Review rewritten sections and export to Word or PDF.": "بہتر کیے گئے حصے دیکھیں اور ورڈ یا پی ڈی ایف میں ڈاؤن لوڈ کریں۔",
+  "Practice questions based on your actual experience.": "اپنے تجربے سے متعلق سوالوں کی مشق کریں۔",
+  "AI review and rewrite": "اے آئی سے جائزہ اور نئی تحریر",
+  "Uses your personal API key. A rate limit may trigger one retry.": "آپ کی ذاتی اے پی آئی کی استعمال ہوگی۔ حد لگنے پر ایک بار پھر کوشش ہو سکتی ہے۔",
+  "Send filtered resume text, job requirements and checklist findings to the provider above for this review. Contact filtering can miss details.": "جائزے کے لیے چھانا ہوا سی وی کا متن، ملازمت کی شرائط اور فائل کی جانچ کے نتائج اوپر دیے گئے فراہم کنندہ کو بھیجیں۔ کچھ رابطہ معلومات متن میں رہ سکتی ہیں۔",
+  "I agree to potential provider charges.": "میں فراہم کنندہ کے ممکنہ اخراجات سے اتفاق کرتا ہوں۔",
+  "Includes line edits, evidence gaps and interview practice. The editable resume is in English.": "اس میں تحریر کی اصلاح، ثبوت کی کمی اور انٹرویو کی مشق شامل ہیں۔ قابلِ ترمیم سی وی انگریزی میں ہے۔",
+  "Reading your resume": "سی وی پڑھی جا رہی ہے",
+  "Waiting for the AI report": "اے آئی رپورٹ کا انتظار ہے",
+  "You can leave this page. Your report will appear automatically.": "آپ صفحہ چھوڑ سکتے ہیں۔ رپورٹ تیار ہوتے ہی نظر آئے گی۔",
+  "Edit AI resume": "اے آئی کی بنائی سی وی میں ترمیم کریں",
+  "Priority edits": "اہم اصلاحات",
+  "Results and impact": "نتائج اور اثرات",
+  "Project and work evidence": "پروجیکٹس اور کام کے ثبوت",
+  "Skills and relevance": "مہارتیں اور مطابقت",
+  "Writing and structure": "تحریر اور ترتیب",
+  "Expand a criterion to see the evidence and suggested edit.": "ثبوت اور تجویز کردہ بہتری کے لیے متعلقہ معیار کھولیں۔",
+  "Writing quality for this target. This is not a hiring prediction or an ATS pass rate.": "اسکور تحریر کے معیار کا ہے۔ اس سے ملازمت یا اے ٹی ایس میں کامیابی کی پیش گوئی نہیں ہوتی۔",
+  "Evidence to add": "مزید درکار ثبوت",
+  "File readability": "فائل کی پڑھنے میں آسانی",
+  "These checks describe extracted text. Actual applicant tracking systems may read the file differently.": "یہ جانچ اخذ کردہ متن کی ہے۔ بھرتی کے مختلف نظام فائل کو مختلف انداز میں پڑھ سکتے ہیں۔",
+  "Answer outline": "جواب کا خاکہ",
+  "Follow-up": "اگلا سوال",
+  "Details to confirm": "تصدیق طلب معلومات",
+  "Project ideas": "پروجیکٹس کی تجاویز",
+  "These are suggestions for future work. They are excluded from the resume.": "یہ آئندہ کام کی تجاویز ہیں۔ انہیں سی وی میں شامل نہیں کیا گیا۔",
+  "Start with short notes. Review the AI draft and edit any section.": "مختصر نوٹس سے آغاز کریں۔ اے آئی کا مسودہ دیکھیں اور کسی بھی حصے میں ترمیم کریں۔",
+  "Your details": "آپ کی معلومات",
+  "Contact and links": "رابطہ اور لنکس",
+  "Projects": "پروجیکٹس",
+  "Write with AI": "اے آئی سے لکھوائیں",
+  "Undo AI rewrite": "پچھلا مسودہ واپس لائیں",
+  "API settings": "اے پی آئی کی ترتیبات",
+  "Only your role and career notes are sent for writing. Leave contact details out of your notes.": "تحریر کے لیے صرف مطلوبہ عہدہ اور پیشہ ورانہ نوٹس بھیجے جاتے ہیں۔ نوٹس میں رابطے کی تفصیلات شامل نہ کریں۔",
+  "Certifications and achievements": "اسناد اور کامیابیاں",
+  "Achievements": "کامیابیاں",
+  "Cover letter details": "کور لیٹر کی تفصیل",
+  "Drafts stay in this tab until reload or sign-out. Download a copy to keep your work.": "صفحہ دوبارہ کھولنے یا سائن آؤٹ تک مسودہ اسی ٹیب میں رہے گا۔ محفوظ رکھنے کے لیے ڈاؤن لوڈ کریں۔",
+  "Live preview": "فوری پیش نظارہ",
+  "AI draft · Verify every fact before applying.": "اے آئی کا مسودہ۔ درخواست دینے سے پہلے ہر بات کی تصدیق کریں۔",
+  "The report was incomplete or included unsupported evidence. No score was saved.": "رپورٹ نامکمل تھی یا اس میں غیر مصدقہ معلومات تھیں۔ اسکور محفوظ نہیں کیا گیا۔",
+  "This replaces your private file and its report. Previous applications keep their submitted copies.": "اس سے آپ کی نجی فائل اور رپورٹ بدل جائیں گی۔ پچھلی درخواستوں میں جمع شدہ فائلیں برقرار رہیں گی۔",
   'Track open roles, review candidates, and prepare for interviews.': 'دستیاب نوکریاں اور درخواستیں دیکھیں، انٹرویو کی تیاری کریں۔',
   'Application review': 'درخواست کا جائزہ', 'application to review': 'درخواست کا جائزہ باقی ہے',
   'applications to review': 'درخواستوں کا جائزہ باقی ہے', 'You’re all caught up': 'تمام درخواستوں کا جائزہ مکمل ہے',
@@ -1868,6 +1946,7 @@ toolHandlers['result-section'] = (name) => {
 toolHandlers['from-review'] = () => {
   const c = currentPrivateCandidate(),
     p = c.profile;
+  if(c.studio)return importStudio(c);
   const load = () => {
     writerDraft = null;
     writer = {

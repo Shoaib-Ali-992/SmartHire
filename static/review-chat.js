@@ -142,7 +142,10 @@ function reviewChatBody(data, node) {
     controls = `<details class="rc-instructions"><summary>Prepare interview questions and review evidence</summary>
       ${handoffControls(data, false, id)}</details>`;
   }
-  if (data.personal?.active && !question) {
+  if (applicant && sessionInfo.apiOnly && !question) {
+    status = answer ? 'Saved' : 'AI coach';
+    controls = data.personal?.active ? directForm(data,true) : '<a class="btn secondary" href="#api-key">Connect API key for follow-up questions</a>';
+  } else if (data.personal?.active && !question) {
     status = answer ? 'Saved' : 'Personal API';
     controls = directForm(data, applicant) + `<details class="rc-instructions"><summary>Other review options</summary>${controls}</details>`;
   }
@@ -207,7 +210,7 @@ toolHandlers['coach-copy'] = async (id) => {
   const previous = state.savedResume;
   const message = previous
     ? 'Replace your saved resume, private review and drafts with a copy of this submission?'
-    : 'Save a private copy of this submission and review it against the original job requirements?';
+    : sessionInfo.apiOnly ? 'Save a private copy of this submission? Choose an API review after copying.' : 'Save a private copy of this submission and review it against the original job requirements?';
   if (!confirm(message + ' Your submitted application will stay unchanged.' +
     (sessionInfo.aiEnabled ? ' Selected excerpts may go to the configured AI provider.' : ''))) return;
   const data = new FormData();

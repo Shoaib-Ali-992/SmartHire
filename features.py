@@ -13,6 +13,7 @@ from flask import jsonify, request, send_file, session
 from werkzeug.security import check_password_hash
 from PIL import Image
 import career
+import resume_studio as studio
 from db import write, json_text, application_event
 from identity import member
 from storage import unlock
@@ -71,7 +72,10 @@ def archive_rating(conn, uid):
         (uid,),
     ).fetchone()
     if row:
-        rating = json.loads(row['result'])['coaching']['rating']
+        report = json.loads(row['result'])
+        rating = report.get("coaching", {}).get("rating")
+        if not rating or studio.enabled() and not report.get('apiOnly'):
+            return
         conn.execute('''INSERT INTO review_history VALUES(?,?,?,?,?,?) ON CONFLICT(review_id) DO NOTHING''',
                      (row['id'], uid, rating['score'], json.loads(row['target'])['title'],
                       row['updated'], json_text(rating['criteria'])))
@@ -302,6 +306,11 @@ def setup(app, db, require, account, limit, require_demo):
             if history:
                 data['previous'] = history[0]
                 data['previous']['criteria'] = json.loads(history[0]['criteria'])
+            if studio.enabled():
+                labels = [entry[1] for entry in studio.RUBRIC]
+                data['versions'] = [v for v in data['versions'] if [i['label'] for i in v['criteria']] == labels]
+                if history and [i['label'] for i in data['previous']['criteria']] != labels:
+                    data.pop('previous', None)
         return jsonify(data)
 
     @app.post('/api/profile')
@@ -663,7 +672,11 @@ def setup(app, db, require, account, limit, require_demo):
                     i.strip()[:65] for i in request.form.get('skills', '')[:1600].split(',') if i.strip()
                 )
             )[:25]
-            return jsonify(career.compatibility(text, terms))
+            findings = career.compatibility(text, terms)
+            if studio.enabled() and uid:
+                for key in ("score", "match"):
+                    findings.pop(key, None)
+            return jsonify(findings)
         if request.content_length and request.content_length > 350000:
             raise Error('Shorten your input and try again.', 413)
         v = body()
@@ -671,6 +684,8 @@ def setup(app, db, require, account, limit, require_demo):
             title = need(v, 'title', 100)
             count('Writing drafts')
             return jsonify(career.suggest(title))
+        if tool == 'answer' and studio.enabled() and uid:
+            raise Error('Use your personal API for interview feedback.', 409)
         if tool == 'answer':
             question, answer = need(v, 'question', 800), need(v, 'answer', 5000)
             count('Practice answers')
@@ -708,13 +723,17 @@ def setup(app, db, require, account, limit, require_demo):
                     skills=1000,
                     target=100,
                     work=4500,
+                    projects=4000,
+                    certifications=1000,
+                    achievements=1500,
                     education=1000,
                     summary=1000,
                     motivation=800,
                     company=100,
                 ).items()
             }
-            if not details['name'] or not details['target']:
+            general_resume = studio.enabled() and tool in ('pdf', 'docx') and v.get('kind') == 'resume'
+            if not details['name'] or not (details['target'] or general_resume):
                 raise Error('Enter your name and a target role.')
             if tool == 'documents':
                 count('Writing drafts')

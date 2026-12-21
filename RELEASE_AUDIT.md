@@ -4,6 +4,12 @@
 
 This review covers the 15 original functional requirements, the current applicant, recruiter and administrator flows, report formatting and release operations. It combines source inspection, synthetic tests and read-only endpoint checks. No real customer resume or paid generation was needed. Provider replies were simulated. Configuration observations belong to the time of testing and must be checked again at launch.
 
+## API-only resume studio release
+
+The Railway launcher now requires a provider for private scoring, rewriting and interview answer feedback. The earlier checklist and fallback descriptions below apply to previous releases or the offline pilot. Local extraction and keyword checks supply diagnostics only. No new billing plan or workspace key is enabled by this change.
+
+Run `python -m unittest discover -s tests` and `PYTHONPATH=.:tests python tests/studio_browser.py` with Playwright Chromium installed. The studio tests use fictional documents and simulated provider responses. They check all listed provider formats, authorization, consent, malformed replies, evidence validation, failure recovery, replacement, editing, practice and export. Before a commercial rollout, evaluate real provider output, latency, Urdu feedback, false claims, score consistency and rate limits on a consented test set. Verify provider spending caps and data processing terms separately.
+
 ## Requirements and evidence
 
 | # | Area | Assessment | Acceptance check or remaining work |

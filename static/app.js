@@ -72,6 +72,7 @@ function leaveWorkspace() {
   state = { jobs: [], candidates: [] };
   role = null;
   writer=writerDraft=practiceSession=null;
+  resetStudio();
   unsentQuestions.clear();
   demo = false;
   reviewDetails = null;
@@ -517,6 +518,7 @@ function render() {
   if(page==='browse' && state.jobs.some(j=>j.open)) filterOpenings();
   if(page==='mock' && practiceSession) paintPractice();
   if(page==='builder' && writer?.result) paintWriter();
+  if(page==='builder' && sessionInfo.apiOnly && !demo) previewStudio();
 }
 
 function overview() {
@@ -1354,7 +1356,7 @@ const actions = {
     const review = (demo ? demoReview : state.savedResume)?.review;
     privatePractice = false;
     go('resume');
-    if (review?.processing === 'Ready') {
+    if (review?.processing === 'Ready' && (!sessionInfo.apiOnly || Number.isFinite(review.writingScore))) {
       // Start a single load when needed, then select the intended tab before rendering.
       if (privateResult?.id !== review.id) loadPrivateReview(review);
       privateResult.section = section;
@@ -1450,7 +1452,7 @@ document.addEventListener('change', async event => {
     fields.hidden = control.value !== 'custom';
     fields.querySelectorAll('input, textarea').forEach(input => {
       input.disabled = fields.hidden;
-      input.required = !fields.hidden && input.name !== 'description';
+      input.required = !fields.hidden && input.name !== 'description' && (!sessionInfo.apiOnly || input.name !== 'skills');
     });
   }
   if (control.name === 'savedResume') {

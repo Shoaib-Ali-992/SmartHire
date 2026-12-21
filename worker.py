@@ -2,6 +2,7 @@
 
 import argparse
 import review_jobs
+import resume_studio
 import ai_records, ai_providers
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
@@ -121,9 +122,16 @@ def review_one(conn):
         )
     try:
         text = extract_text(item["kind"], unlock(item["resume"]))
-        analysis = ai_providers.analyze(conn, "private", text, json.loads(item["target"]), item["name"])
+        if resume_studio.enabled():
+            # Extract and check readability only. A provider failure must never produce a score.
+            analysis = {"apiOnly": True}
+        else:
+            analysis = ai_providers.analyze(conn, "private", text, json.loads(item["target"]), item["name"])
         from career import compatibility
         analysis["ats"] = compatibility(text, json.loads(item["target"])["skills"], preview=False)
+        if resume_studio.enabled():
+            for key in ("match", "score"):
+                analysis["ats"].pop(key, None)
         analysis.pop("questions", None)
         result, status, issue = json_text(analysis), "Ready", None
     except ResumeError as error:
@@ -134,7 +142,7 @@ def review_one(conn):
                WHERE id=? AND lease=?""",
             (status, result, issue, now(), item["id"], lease),
         )
-        if updated.rowcount and result:
+        if updated.rowcount and result and not resume_studio.enabled():
             ref = ai_records.private(conn, item["applicant_id"])
             job_id = json.loads(item["target"]).get("job_id")
             if job_id and conn.execute("SELECT 1 FROM jobs WHERE id=?", (job_id,)).fetchone():
@@ -145,6 +153,8 @@ def review_one(conn):
 
 def answer_one(conn):
     """Retrieve coaching locally. Never open a ChatGPT session or make an external request."""
+    if resume_studio.enabled():
+        return False
     from intelligence import answer_question
 
     now_seconds = int(time.time())

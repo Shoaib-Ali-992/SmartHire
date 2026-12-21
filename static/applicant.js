@@ -390,6 +390,7 @@ function loadPrivateReview(review) {
 }
 
 function myResumePage() {
+  if (sessionInfo.apiOnly && !demo) return studioPage();
   const saved = demo ? demoReview : state.savedResume;
   const review = saved?.review;
   const heading = pageHeading('My resume', 'Get a private review and prepare for interviews before you apply.',
@@ -435,7 +436,7 @@ function myResumePage() {
         <h1 dir="auto">${e(title)}</h1>
         <div class="result-meta"><bdi>${e(saved.filename)}</bdi> · ${e(candidate.source === 'Local rules' ? 'SmartHire checklist' : candidate.source)}</div>
       </div>
-      <div class="actions">${demo ? '' : button('Change target', 'change-target', 'arrow-repeat')}
+      <div class="actions">${demo ? '' : button('Upload new resume','save-file','cloud-arrow-up','primary',saved.revision) + button('Change target', 'change-target', 'arrow-repeat')}
         <details class="file-actions"><summary>File options</summary>${file}</details>
       </div>
     </header>
@@ -471,7 +472,7 @@ function myResumePage() {
 function currentPrivateCandidate() {
   const saved = demo ? demoReview : state.savedResume;
   if (!saved?.review || !privateResult?.detail || privateResult.id !== saved.review.id) return null;
-  return { ...privateResult.detail, id: saved.review.id, applied: saved.uploaded, jobTitle: saved.review.target.title,
+  return { ...privateResult.detail, ...(privateResult.detail.studio ? {coaching:studioCoaching(privateResult.detail.studio)} : {}), id: saved.review.id, applied: saved.uploaded, jobTitle: saved.review.target.title,
     skills: privateResult.detail.matched, mine: true, private: true };
 }
 
@@ -483,6 +484,12 @@ function privateTab(practice, breakdown = false) {
 }
 
 function replaceSavedDialog(revision) {
+  if (sessionInfo.apiOnly) {
+    if(state.savedResume?.revision !== revision) return notify('This resume has changed. Refresh and try again.');
+    showDialog('Upload new resume','This replaces your private file and its report. Previous applications keep their submitted copies.',
+      '<div class="dialog-main studio">'+studioForm(null,revision)+'</div>');
+    return;
+  }
   showDialog('Replace saved resume', 'This clears your private review. Previous applications keep their submitted copy.', `
     <form id="private-form" class="coach-form dialog-main" data-id="${revision}">
       ${resumePicker()} ${targetPicker()}
@@ -511,6 +518,9 @@ async function savePrivateFile(form, submit) {
   try {
     const target = selectedTarget(form);
     const auto=body.get('autoConsent')==='yes';
+    if (sessionInfo.apiOnly && !demo && !auto && !saving) {
+      throw Error(form.querySelector('[data-automatic]')?.dataset.rev ? 'Confirm provider access to run an AI review.' : 'Connect an API key first, or save the file without analysis.');
+    }
     const opts={};
     if(auto) {
       if(saving) throw Error('Choose review to run the API, or clear the API checkbox to save only.');
@@ -520,7 +530,7 @@ async function savePrivateFile(form, submit) {
       body.set('autoRevision',opts.autoRevision);
       body.delete('question');
     }
-    const question = demo || auto ? '' : coachQuestion(form);
+    const question = demo || auto || sessionInfo.apiOnly ? '' : coachQuestion(form);
     if (question && sessionInfo.chatFirst && sessionInfo.chatReview) {
       body.set('question',question);
       body.set('share','yes');

@@ -10,6 +10,12 @@ SmartHire is a hiring workspace for small teams. Recruiters post roles, review r
 
 Use the smallest available machine and check your personal [included usage](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces) before creating it. Use fictional data only. See [the setup steps](CONNECTORS.md#github-codespaces-pilot).
 
+## Resume studio on Railway
+
+The current [production workflow](PRODUCTION.md) uses your configured provider for private reviews. Upload or replace a file in **My resume**, or start with short notes in **Resume builder**. Select **Save only** to keep a file without analysis. After a successful review use **Edit AI resume**, check the English draft and download PDF or Word. The score evaluates writing evidence. Applicants should verify the feedback and all generated claims.
+
+The offline pilot and its local scoring examples below use a separate configuration. They do not describe the API-only Railway release.
+
 ## Private action plan and optional shared reports
 
 After a resume review, open **Action plan** for six steps, progress tracking, writing score history and interview rehearsal. This works without any API key. Administrators can also offer [opt-in workspace reports](PRODUCTION.md#optional-workspace-funded-resume-reports) with per-person, daily and monthly limits.

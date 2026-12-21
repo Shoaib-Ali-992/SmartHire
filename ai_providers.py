@@ -138,7 +138,7 @@ def external(c):
     return any(active(c, feature) in APIS for feature in FEATURES)
 
 
-def request_json(url, headers, body=None, *, max_bytes=256000, allow_array=False):
+def request_json(url, headers, body=None, *, max_bytes=256000, allow_array=False, read_timeout=28):
     try:
         with requests.Session() as http:
             http.trust_env = False
@@ -147,7 +147,7 @@ def request_json(url, headers, body=None, *, max_bytes=256000, allow_array=False
                 url,
                 headers=headers,
                 json=body,
-                timeout=(4, 28),
+                timeout=(4, read_timeout),
                 stream=True,
                 allow_redirects=False,
             ) as r:

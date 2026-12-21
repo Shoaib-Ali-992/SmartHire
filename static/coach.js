@@ -34,9 +34,10 @@ function atsFindings(report) {
   const weak = report.checks.filter(([,ok]) => !ok);
   return `<section class="panel coach-audit" aria-label="ATS readability">
     <div class="rc-heading">${square('file-earmark-check','purple')}<div><h2>ATS readability</h2>
-      <p>${report.checks.length - weak.length} of ${report.checks.length} checks passed · SmartHire checklist</p></div>
-      <span class="ai-pill">${report.score}/100</span></div>
-    ${report.match == null ? '<p>Add required skills under your review target to compare keywords.</p>' :
+      ${report.score==null ? '<p>File readability and keyword evidence</p></div></div>' :
+        `<p>${report.checks.length - weak.length} of ${report.checks.length} checks passed · SmartHire checklist</p></div>
+        <span class="ai-pill">${report.score}/100</span></div>`}
+    ${report.match == null && !groups.some(([,x])=>x?.length) ? '<p>Add required skills under your review target to compare keywords.</p>' :
       `<div class="coach-columns">${groups.map(([name, skills]) =>
         `<div><h3>${name}</h3><p>${skills?.length ? skills.map(e).join(' · ') : '—'}</p></div>`).join('')}</div>`}
     ${weak.length ? `<div class="coach-priority"><b>First fix</b> ${e(weak[0][2])}</div>` : ''}
@@ -74,7 +75,7 @@ toolHandlers['coach-practice'] = (key) => {
 function feedbackActions() {
   return tool('Print / Save PDF','coach-print','printer')+
     tool('Download text','coach-download','download')+
-    tool('Copy report','coach-copy','copy','text-button');
+    tool('Copy report','copy-report','copy','text-button');
 }
 function feedbackSource(btn) {
   return btn.closest('.rc-answer') || btn.closest('.ai-record')?.querySelector('.ai-fields') ||
@@ -83,7 +84,7 @@ function feedbackSource(btn) {
 toolHandlers['coach-download'] = (_, btn) => {
   saveText(feedbackView.text(feedbackSource(btn)), 'smarthire-review');
 };
-toolHandlers['coach-copy'] = async (_,btn) => {
+toolHandlers['copy-report'] = async (_,btn) => {
   await navigator.clipboard.writeText(feedbackView.text(feedbackSource(btn)));
   notify('Report copied.');
 };

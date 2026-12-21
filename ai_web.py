@@ -21,6 +21,9 @@ def prepare_question(c, app, review_id, body):
     from server import ApiError, required_string
 
     share = body.get("share") is True or body.get("share") == "yes"
+    import resume_studio
+    if not share and resume_studio.enabled():
+        raise ApiError("Use your connected API for private questions.", 409)
     if share and not chat_ready(c, app):
         raise ApiError("ChatGPT is currently disabled. Your local review is still available.", 409)
     try:

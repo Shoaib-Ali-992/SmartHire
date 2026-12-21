@@ -12,6 +12,7 @@ from db import write
 from storage import file_key
 import identity
 import workspace_ai as shared
+import resume_studio as studio
 
 LANGUAGES = ("English", "Urdu", "Hindi", "Arabic", "Spanish", "French")
 INSTRUCTION = """Review this resume for the requested target. Return only a JSON object with
@@ -90,6 +91,8 @@ def schedule(c, app, user, rid, body):
     import personal_ai as ai
     from server import ApiError
     if not body.get("autoRevision"):
+        if studio.enabled():
+            raise ApiError("Connect an API and consent to the review, or choose Save only.", 409)
         return
     workspace = str(body["autoRevision"]).startswith("org-")
     row = shared.choice(c,app) if workspace else ai.current(c,user) if ai.enabled(app) else None
@@ -117,7 +120,7 @@ def validated(text, resume):
     text = text.strip()
     if text.startswith("```") and text.endswith("```"):
         text = text[3:-3].removeprefix("json").strip()
-    data = json.loads(text)
+    data = studio.parse(text)
     def check(value, cap=1200):
         if not isinstance(value, str) or not value.strip() or len(value) > cap:
             raise ValueError()
@@ -140,7 +143,8 @@ def validated(text, resume):
     for pair in items("practice", 1, 6):
         q, a, f = [check(pair[k]) for k in ("question", "outline", "follow_up")]
         questions.append(f"Q> {q}\nA> {a}\nFollow-up: {f}")
-    return dict(resume_summary="### Summary\n" + summary + "\n\n### Edits\n" + "\n\n".join(edits) +
+    extra = {"studio": studio.report(data, resume)} if studio.enabled() else {}
+    return dict(**extra, resume_summary="### Summary\n" + summary + "\n\n### Edits\n" + "\n\n".join(edits) +
                 ("\n\n### Evidence to add\n- " + "\n- ".join(gaps) if gaps else "") +
                 "\n\n### Interview practice\n" + "\n\n".join(questions),
                 interview_questions=[p["question"] for p in data["practice"]])
@@ -204,9 +208,14 @@ def process(c):
         key = shared.decrypt(row) if workspace else file_key().decrypt(secret[:12], secret[12:], ai.aad(row)).decode()
         data, name = ai.record(c, user, "resume", review["id"], review["revision"], True)
         data.pop("previous", None)
-        data["resume"] = data["resume"][:16000]
-        prompt = R.clean(json.dumps(dict(data=data, question=INSTRUCTION + task["language"]),
-                                    ensure_ascii=False, indent=1), name)
+        if studio.enabled():
+            # Filter values before serialization so a flagged line cannot break the JSON.
+            data = studio.filtered(data, name)
+            prompt = json.dumps(dict(data=data, feedback_language=task["language"]), ensure_ascii=False)
+        else:
+            data["resume"] = data["resume"][:16000]
+            prompt = R.clean(json.dumps(dict(data=data, question=INSTRUCTION + task["language"]),
+                                        ensure_ascii=False, indent=1), name)
         if key in prompt:
             raise ValueError()
         with write(c):
@@ -215,12 +224,16 @@ def process(c):
         status = "Unverified response"
         fields = validated(answer, data["resume"])
     except P.ProviderError as err:
+        if studio.enabled() and ("HTTP 401" in str(err) or "HTTP 403" in str(err)):
+            status = "Access denied"
+        if studio.enabled() and "HTTP 429" in str(err):
+            status = "Provider limit"
         if "Incomplete model response" in str(err):
             status = "Incomplete response"
         if not workspace and "HTTP 429" in str(err) and task["attempts"] == 0 and getattr(err, "cooldown", 120) <= 180:
             status, delay = "Retrying", getattr(err, "cooldown", 120)
     except R.Refused:
-        status = "Cancelled"
+        status = "Cancelled" if answer is None else "Unverified response"
     except Exception:
         # Never log request bodies, credentials, or provider responses.
         pass
@@ -240,6 +253,13 @@ def process(c):
                                         review["id"])
                 c.execute("INSERT INTO review_reports VALUES(?,?) ON CONFLICT(review_id) DO NOTHING",
                           (review["id"],result["result_id"]))
+                if "studio" in fields:
+                    # Store numeric totals for the dashboard. Keep model text in encrypted ai_results.
+                    base = json.loads(review["result"])
+                    rating = fields["studio"]["rating"]
+                    base["coaching"] = {"rating": {"score": rating["score"], "criteria": [
+                        {k: item[k] for k in ("label", "max", "earned")} for item in rating["criteria"]]}}
+                    c.execute("UPDATE private_reviews SET result=? WHERE id=?", (json.dumps(base), review["id"]))
                 change(c, task, "Ready", result=result["result_id"])
             else:
                 change(c, task, status, delay)

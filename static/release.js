@@ -17,26 +17,29 @@ function automaticChoice() {
 }
 function setAutomatic(active) {
   const shared=sessionInfo.workspaceAI;
-  const choices=[shared,active].filter(Boolean);
+  const choices=(sessionInfo.apiOnly ? [active,shared] : [shared,active]).filter(Boolean);
   document.querySelectorAll('[data-automatic]').forEach(node=>{
     const stamp=choices.map(x=>x.revision).join('/')||'empty';
     if(node.dataset.providers===stamp)return;
     node.dataset.providers=stamp;
     const selected=choices[0];
+    const analyze=node.closest('form')?.querySelector('[data-analyze]');
+    if(analyze)analyze.disabled=!selected;
     if(!selected){
-      node.innerHTML='<div class="release-row"><span>Private checklist included</span><a class="text-button" href="#api-key" data-rc-work>Connect API for a full review ↗</a></div>';
+      delete node.dataset.rev;
+      node.innerHTML=sessionInfo.apiOnly ? '<div class="studio-connect"><strong>Connect a provider to run AI analysis</strong><a class="btn secondary" href="#api-key">Add API key</a></div>' : '<div class="release-row"><span>Private checklist included</span><a class="text-button" href="#api-key" data-rc-work>Connect API for a full review ↗</a></div>';
       return;
     }
     const title=x=>(x===shared?'Workspace':'Personal')+' · '+x.provider+' / '+x.model;
     node.innerHTML=`<div class="auto-choice">
-      <div>${icon('stars')} <strong>Optional full review</strong></div>
+      <div>${icon('stars')} <strong>${sessionInfo.apiOnly?'AI review and rewrite':'Optional full review'}</strong></div>
       ${choices.length>1 ? selectBox('Provider and billing','reviewSource',choices.map(x=>[x.revision,title(x)]),selected.revision)
         : '<bdi>'+e(title(selected))+'</bdi>'}
       <small data-source-note></small>
       <label class="sh-check"><input type="checkbox" name="autoConsent" value="yes">
         <span>Send filtered resume text, job requirements and checklist findings to the provider above for this review. Contact filtering can miss details. <span data-charge></span></span></label>
       <div data-auto-options hidden>${selectBox('Report language','autoLanguage',[['English','English'],['Urdu','اردو'],['Hindi','हिन्दी'],['Arabic','العربية'],['Spanish','Español'],['French','Français']],urdu?'Urdu':'English')}
-        <small>Includes line edits, evidence gaps and interview practice.</small></div>
+        <small>Includes line edits, evidence gaps and interview practice. ${sessionInfo.apiOnly?'The editable resume is in English.':''}</small></div>
     </div>`;
     const source=node.querySelector('[name=reviewSource]');
     const choose=()=>{
@@ -128,7 +131,7 @@ toolHandlers['ai-compose'] = async (kind, btn) => {
   const form=btn.closest('form') || document.querySelector('[data-sh=writer]');
   const values=Object.fromEntries(new FormData(form));
   const parts=isJob ? ['title','skills','experience','mode','type'] :
-    ['target','company','work','skills','education','motivation'];
+    ['target','company','work','projects','skills','education','motivation'];
   const prompt=isJob?'Draft a concise inclusive job description under 1400 characters based only on these role details.':
     'Write a concise cover letter in plain text, without personal contact details or invented claims.';
   const question=prompt+'\n'+parts.map(k=>k+' · '+(values[k]||'')).join('\n');
