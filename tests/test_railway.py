@@ -87,9 +87,35 @@ class Railway(unittest.TestCase):
                 get.return_value.json.return_value={"message":message+" "+key}
                 output=io.StringIO()
                 with redirect_stdout(output):
-                    self.assertEqual(verified_sender(key),"")
+                    self.assertFalse(verified_sender(key))
                 self.assertIn(label,output.getvalue())
                 self.assertNotIn(key,output.getvalue())
+
+    def test_ip_approval_recheck_without_redeploy(self):
+        import os
+        import tempfile
+        import worker
+        import account_access
+        from railway_start import mail_problem
+        with patch("requests.Session.get") as get, tempfile.TemporaryDirectory() as folder:
+            get.return_value.status_code=401
+            get.return_value.json.return_value={"message":"Unrecognised IP address 1.1.1.1"}
+            self.assertEqual(mail_problem(get.return_value),"IP authorization required for 1.1.1.1")
+            settings=configured({**self.env,"BREVO_API_KEY":"fictional"})
+            self.assertEqual(settings["SH_MAIL_PENDING"],"1")
+            flag=os.path.join(folder,"ready")
+            config={"MAIL_ENABLED":False}
+            with patch.dict(os.environ,settings,SH_MAIL_READY=flag):
+                self.assertFalse(account_access.email_ready(config))
+                self.assertFalse(worker.recheck_mail())
+                with open(flag+".probe","w") as probe:
+                    probe.write("check")
+                get.return_value.status_code=200
+                get.return_value.json.return_value={"senders":[dict(active=True,email="sender@example.test")]}
+                self.assertTrue(worker.recheck_mail())
+                self.assertTrue(account_access.email_ready(config))
+                self.assertEqual(os.environ["SMTP_FROM"],"sender@example.test")
+                self.assertFalse(worker.recheck_mail())
 
     def test_no_untrusted_fallback(self):
         for override in [

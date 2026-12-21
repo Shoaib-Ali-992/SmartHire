@@ -1,6 +1,7 @@
 """Run a single, low-memory SmartHire pilot on a persistent Railway volume."""
 
 import os
+import ipaddress
 from pathlib import Path
 import re
 
@@ -19,6 +20,13 @@ def mail_problem(response):
         return "no diagnostic"
     message = str(problem.get("message", "")).lower()
     if re.search(r"\bip(?:s)?\b|ip.address|authorized_ips|unrecognised|unrecognized", message):
+        for raw in re.findall(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w)",message):
+            try:
+                ip=ipaddress.ip_address(raw)
+                if ip.is_global:
+                    return f"IP authorization required for {ip}"
+            except ValueError:
+                pass
         return "IP authorization required"
     if "key" in message and any(term in message for term in
                                 ("invalid", "not found", "missing", "expired", "deactivated", "disabled")):
@@ -39,8 +47,9 @@ def verified_sender(key):
             response = http.get("https://api.brevo.com/v3/senders",
                                 headers={"api-key":key}, timeout=(3,6), allow_redirects=False)
             if response.status_code != 200:
-                print(f"Email setup: sender check returned HTTP {response.status_code} - {mail_problem(response)}", flush=True)
-                return ""
+                problem = mail_problem(response)
+                print(f"Email setup: sender check returned HTTP {response.status_code} - {problem}", flush=True)
+                return None if problem.startswith("IP authorization required") else ""
             senders = response.json()["senders"]
             addresses = {s["email"].strip() for s in senders if s.get("active") is True}
             if len(addresses) == 1:
@@ -77,7 +86,9 @@ def configured(env):
         print("Email setup: check the transactional API key type",flush=True)
         credential = ""
     sender = env.get("SMTP_FROM","").strip() or (verified_sender(credential) if credential else "")
-    if credential and sender:
+    if credential and sender is None:
+        optional.update(BREVO_API_KEY=credential, SH_MAIL_PENDING="1")
+    elif credential and sender:
         optional.update(BREVO_API_KEY=credential, SMTP_FROM=sender)
     elif env.get("SH_ENABLE_SMTP") == "1":
         if not env.get("SMTP_HOST") or not env.get("SMTP_FROM"):

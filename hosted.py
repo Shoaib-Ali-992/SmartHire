@@ -2,6 +2,7 @@
 
 import os
 import re
+import tempfile
 import signal
 import subprocess
 import sys
@@ -35,6 +36,10 @@ def main():
 
 def supervise(target="asgi:app", bind="0.0.0.0"):
     children = []
+    ready_dir = None
+    if os.getenv("SH_MAIL_PENDING") == "1":
+        ready_dir = tempfile.TemporaryDirectory(prefix="smarthire-mail-")
+        os.environ["SH_MAIL_READY"] = os.path.join(ready_dir.name, "ready")
 
     def stop(*_):
         raise SystemExit(0)
@@ -88,6 +93,8 @@ def supervise(target="asgi:app", bind="0.0.0.0"):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+        if ready_dir:
+            ready_dir.cleanup()
 
 
 if __name__ == "__main__":

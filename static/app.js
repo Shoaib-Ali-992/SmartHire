@@ -47,6 +47,7 @@ function showRecovery(mode, email='', message='') {
           <button class="btn primary" type="submit">${reset?'Save new password':'Send email code'} ${icon(reset?'check-lg':'send')}</button>
           ${reset?'<button type="button" class="text-button" id="change-recovery-email">Change email address</button>':''}
         </form>`:'<p class="mail-off" role="status">Email recovery is temporarily unavailable. Please contact your SmartHire administrator.</p>'}
+        ${!enabled && sessionInfo.canRetryMail?`<button class="btn secondary" id="retry-delivery" type="button">${icon('arrow-repeat')} ${urdu?'دوبارہ چیک کریں':'Check again'}</button>`:''}
         <a class="text-button recovery-back" href="/signin">${icon('arrow-left')} Back to sign in</a>
       </section>
     </div>
@@ -67,6 +68,27 @@ function showRecovery(mode, email='', message='') {
 document.addEventListener('click', async event=>{
   const btn=event.target.closest('button');
   if(!btn)return;
+  if(btn.id==='retry-delivery'){
+    btn.disabled=true;
+    const status=document.querySelector('.mail-off');
+    status.textContent=urdu?'ای میل سروس چیک ہو رہی ہے۔':'Checking email availability…';
+    try{
+      const probe=await post('/password/availability');
+      for(let i=0;i<6 && btn.isConnected;i++){
+        if(probe.pending)await new Promise(done=>setTimeout(done,2000));
+        const updated=await api('/session');
+        if(!btn.isConnected)return;
+        if(updated.recoveryEnabled){
+          sessionInfo.recoveryEnabled=true;
+          return showRecovery('request');
+        }
+        if(!probe.pending)break;
+      }
+      status.textContent=urdu?'فی الحال ای میل دستیاب نہیں۔':'Email is still unavailable. Contact your administrator.';
+    }catch(err){status.textContent=err.message;}
+    finally{btn.disabled=false;}
+    return;
+  }
   if(btn.matches('.eye-control')){
     const input=document.getElementById(btn.getAttribute('aria-controls'));
     const reveal=input.type==='password';

@@ -354,6 +354,7 @@ def create_app(overrides=None):
             "chatReview": bool(user and user["role"] != "admin" and ai_web.chat_ready(db(), app)),
             "recruiterSignup": not user,
             "recoveryEnabled": access.email_ready(app.config),
+            "canRetryMail": bool(os.getenv("SH_MAIL_READY")),
             "sourceAvailable": not user and bool(app.config["DOWNLOADS"]),
         }
 
@@ -514,6 +515,20 @@ def create_app(overrides=None):
         if session.get("uid") == identity:
             g.pop("user", None)
         return jsonify(session_payload(account()))
+
+    @app.post("/api/password/availability")
+    def availability():
+        # One provider metadata request at most per two minutes per deployment.
+        # No email address or message is supplied, and only the worker contacts Brevo.
+        if access.email_ready(app.config):
+            return jsonify(ready=True)
+        flag = os.getenv("SH_MAIL_READY")
+        if not flag:
+            return jsonify(ready=False)
+        limit("mail-availability", "worker", 1, 120)
+        with open(flag + ".probe", "w", encoding="ascii") as probe:
+            probe.write("check")
+        return jsonify(ready=False,pending=True),202
 
     @app.post("/api/password/request")
     def request_password():

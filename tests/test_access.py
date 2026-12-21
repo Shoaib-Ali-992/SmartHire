@@ -102,6 +102,17 @@ class Access(unittest.TestCase):
             self.assertEqual(run().status_code,429)
             self.assertEqual(wallet()["balance"],4)
 
+    def test_email_probe_is_throttled(self):
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder,patch.dict(os.environ,SH_MAIL_READY=folder+"/ready"):
+            self.f.app.config.update(RECOVERY_MAIL=False,MAIL_ENABLED=False)
+            self.assertEqual(self.send(self.c,"password/availability").status_code,202)
+            self.assertTrue(Path(folder,"ready.probe").is_file())
+            self.assertEqual(self.send(self.c,"password/availability").status_code,429)
+            Path(folder,"ready").touch()
+            self.assertTrue(self.send(self.c,"password/availability").json["ready"])
+
     def test_optional_invite(self):
         self.f.app.config.update(RECRUITER_INVITE="",RECOVERY_MAIL=False)
         self.assertTrue(self.c.get("/api/session").json["recruiterSignup"])

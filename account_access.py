@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS referral_boosts(
 
 
 def email_ready(config):
-    return config["MAIL_ENABLED"] or config.get("RECOVERY_MAIL", False)
+    flag = os.getenv("SH_MAIL_READY")
+    return config["MAIL_ENABLED"] or config.get("RECOVERY_MAIL", False) or bool(flag and os.path.isfile(flag))
 
 
 def recovery_seed(secret):

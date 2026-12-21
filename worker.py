@@ -306,6 +306,21 @@ def expire_resumes(conn, days):
         )
 
 
+def recheck_mail():
+    flag = os.getenv("SH_MAIL_READY")
+    if not flag or not os.path.isfile(flag + ".probe"):
+        return False
+    os.unlink(flag + ".probe")
+    from railway_start import verified_sender
+    address = verified_sender(os.environ["BREVO_API_KEY"])
+    if not address:
+        return False
+    os.environ["SMTP_FROM"] = address
+    with open(flag, "w", encoding="ascii") as active:
+        active.write("ready")
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--once", action="store_true", help="Process one polling cycle and exit.")
@@ -340,6 +355,8 @@ def main():
                 if smtp_enabled:
                     enqueue_digest(conn, current - timedelta(days=1), current)
                 last_maintenance = current
+            if not otp_enabled and os.getenv("SH_MAIL_READY"):
+                otp_enabled = recheck_mail()
             if smtp_enabled or otp_enabled:
                 work_found = mail_one(conn) or work_found
         if args.once:
