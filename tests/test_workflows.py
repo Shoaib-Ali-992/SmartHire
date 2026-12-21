@@ -139,7 +139,9 @@ class Workflows(unittest.TestCase):
         with guest.get('/demo?role=recruiter') as sample:
             self.assertEqual(sample.status_code, 200)
         no_invite = self.mutate(guest, '/api/register', body={**credentials, 'name': 'New', 'email': 'new@example.test'})
-        self.assertEqual(no_invite.status_code, 403)
+        self.assertEqual(no_invite.status_code, 201)
+        self.assertEqual(no_invite.json["user"]["role"], "recruiter")
+        guest = self.app.test_client()
         login = self.mutate(guest, '/api/login', body=credentials)
         self.assertEqual(login.json['user']['role'], 'applicant')
         self.assertFalse(login.json['demoEnabled'])

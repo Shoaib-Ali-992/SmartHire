@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from db import application_event, connect, initialize, json_text, write
 from screening import ResumeError, extract_text
+import account_access as access
 from server import now, queue_email
 from storage import unlock, protect, daily_backup, file_key
 
@@ -224,7 +225,9 @@ def mail_one(conn):
             "UPDATE outbox SET lease_key=?,lease_until=? WHERE id=?", (lease, stamp + LEASE, mail["id"])
         )
     try:
-        dispatch_mail(mail)
+        outgoing = access.recovery_message(conn,mail) if mail["id"].startswith("recover:") else mail
+        if outgoing is not None:
+            dispatch_mail(outgoing)
     except (OSError, smtplib.SMTPException, ValueError):
         attempts = mail["attempts"] + 1
         LOG.warning("Mail delivery unsuccessful (attempt %s)", attempts)
@@ -244,6 +247,21 @@ def mail_one(conn):
 
 
 def dispatch_mail(mail):
+    if os.getenv("BREVO_API_KEY"):
+        # Transactional mail over HTTPS, including on hosts that block SMTP.
+        import requests
+        payload = dict(sender=dict(name="SmartHire",email=os.environ["SMTP_FROM"]),
+                       to=[dict(email=mail["email"])],subject=mail["subject"],textContent=mail["body"])
+        try:
+            with requests.Session() as http:
+                http.trust_env = False
+                result = http.post("https://api.brevo.com/v3/smtp/email",json=payload,
+                    headers={"api-key":os.environ["BREVO_API_KEY"]},timeout=(4,10),allow_redirects=False)
+                if result.status_code != 201:
+                    raise OSError("Email delivery failed")
+        except requests.RequestException:
+            raise OSError("Email delivery failed") from None
+        return
     message = EmailMessage()
     message["From"] = os.environ["SMTP_FROM"]
     message["To"] = mail["email"]
@@ -297,9 +315,10 @@ def main():
     file_key()
     initialize(path)
     smtp_enabled = bool(os.getenv("SMTP_HOST") and os.getenv("SMTP_FROM"))
+    otp_enabled = bool(os.getenv("BREVO_API_KEY") and os.getenv("SMTP_FROM"))
     retention_days = int(os.getenv("SH_RESUME_RETENTION_DAYS", "0"))
     last_maintenance = None
-    LOG.info("SmartHire worker started. Email delivery %s.", "enabled" if smtp_enabled else "disabled")
+    LOG.info("SmartHire worker started. Email delivery %s.", "enabled" if smtp_enabled or otp_enabled else "disabled")
     while True:
         with closing(connect(path)) as conn:
             conn.execute("""INSERT INTO worker_health VALUES ('main',?) ON CONFLICT(id)
@@ -311,6 +330,7 @@ def main():
             current = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
             if current != last_maintenance:
                 with write(conn):
+                    conn.execute("DELETE FROM recovery_codes WHERE expires<=?",(int(time.time()),))
                     conn.execute("DELETE FROM login_sessions WHERE expires<=?", (int(time.time()),))
                     conn.execute("DELETE FROM workspace_meter WHERE period<?", ((current-timedelta(days=31)).date().isoformat(),))
                     conn.execute("DELETE FROM api_meter WHERE period<?", ((current-timedelta(days=31)).date().isoformat(),))
@@ -320,7 +340,7 @@ def main():
                 if smtp_enabled:
                     enqueue_digest(conn, current - timedelta(days=1), current)
                 last_maintenance = current
-            if smtp_enabled:
+            if smtp_enabled or otp_enabled:
                 work_found = mail_one(conn) or work_found
         if args.once:
             return

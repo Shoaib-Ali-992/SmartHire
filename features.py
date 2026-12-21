@@ -13,6 +13,7 @@ from flask import jsonify, request, send_file, session
 from werkzeug.security import check_password_hash
 from PIL import Image
 import career
+import account_access as access
 import resume_studio as studio
 from db import write, json_text, application_event
 from identity import member
@@ -219,6 +220,8 @@ def setup(app, db, require, account, limit, require_demo):
         recruiting = user['role'] == 'recruiter'
         data = dict(
             profile=profile,
+            referral=dict(access.profile(db(),uid),confirmed=bool(user["verified"]),
+                          joined=bool(db().execute("SELECT 1 FROM referral_signups WHERE invitee=?",(uid,)).fetchone())),
             tickets=rows('SELECT * FROM tickets WHERE author=? ORDER BY created DESC', uid),
             limits={
                 k: (v[0], quota(k, profile['plan']) if profile['plan']!='Free' else v[1])

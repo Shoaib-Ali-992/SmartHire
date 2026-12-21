@@ -8,6 +8,7 @@ import hmac
 from urllib.parse import urlencode
 from uuid import uuid4
 import click
+import account_access as access
 import pyotp
 from cryptography.fernet import Fernet
 from base64 import urlsafe_b64encode
@@ -174,7 +175,7 @@ def setup(app, db, account, require, limit, log_in, now, queue_email, Error, bod
     @app.post("/api/verify/code")
     def email_code():
         user = account()
-        if not user or not app.config["MAIL_ENABLED"] or user["verified"]:
+        if not user or not access.email_ready(app.config) or user["verified"]:
             raise Error("Verification unavailable.", 403)
         code = body().get("code")
         limit("email-code", user["id"], 8, 600)
@@ -210,6 +211,7 @@ def setup(app, db, account, require, limit, log_in, now, queue_email, Error, bod
                 if not used.rowcount:
                     raise Error("Invalid or expired verification code.")
                 db().execute("UPDATE users SET verified=1 WHERE id=?", (user["id"],))
+                access.verified(db(),user["id"],app.secret_key)
         return jsonify(ok=True)
 
     @app.get("/auth/google")

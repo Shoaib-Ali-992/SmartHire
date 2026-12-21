@@ -49,7 +49,11 @@ def usage(c, user, sid):
     stats = c.execute("""SELECT COUNT(*) calls,COALESCE(SUM(input_tokens),0) sent,
         COALESCE(SUM(output_tokens),0) received,COUNT(estimated_usd) priced,
         SUM(estimated_usd) cost FROM api_meter WHERE owner=? AND period=?""", (user, today())).fetchone()
-    return dict(stats, cap=limit["day_limit"] if limit else 20, date=today())
+    extra = c.execute("""SELECT b.extra FROM referral_boosts b JOIN personal_ai p
+             ON p.sid=b.sid AND p.revision=b.revision WHERE b.sid=? AND b.period=?""",(sid,today())).fetchone()
+    base = limit["day_limit"] if limit else 20
+    bonus = extra["extra"] if extra else 0
+    return dict(stats, cap=base+bonus, base=base, extra=bonus, date=today())
 
 
 def reserve(c, user, row):

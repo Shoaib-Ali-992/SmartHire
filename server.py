@@ -3,6 +3,7 @@
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from hashlib import sha256
+import account_access as access
 import io
 import json
 import os
@@ -167,6 +168,7 @@ def create_app(overrides=None):
         MAX_FORM_PARTS=20,
         DEMO_ENABLED=os.getenv("SH_DEMO_ENABLED") == "1",
         PREVIEW_EMBED=os.getenv("SH_PREVIEW_EMBED") == "1",
+        RECOVERY_MAIL=bool(os.getenv("BREVO_API_KEY") and os.getenv("SMTP_FROM")),
         RECRUITER_INVITE=os.getenv("SH_RECRUITER_INVITE", ""),
         MAIL_ENABLED=bool(os.getenv("SMTP_HOST") and os.getenv("SMTP_FROM")),
         PUBLIC_URL=os.getenv("SH_PUBLIC_URL", "").rstrip("/"),
@@ -183,7 +185,7 @@ def create_app(overrides=None):
         )
     if not app.config["SECRET_KEY"] or len(app.config["SECRET_KEY"]) < 32:
         raise RuntimeError("Set SH_SECRET_KEY to a random value of at least 32 characters.")
-    if app.config["MAIL_ENABLED"] and not app.config["PUBLIC_URL"].startswith("https://"):
+    if access.email_ready(app.config) and not app.config["PUBLIC_URL"].startswith("https://"):
         raise RuntimeError("Set SH_PUBLIC_URL to the public HTTPS URL when SMTP is configured.")
     if not development and os.getenv("SH_TRUSTED_HOSTS"):
         app.config["TRUSTED_HOSTS"] = os.environ["SH_TRUSTED_HOSTS"].split(",")
@@ -350,7 +352,8 @@ def create_app(overrides=None):
             "workspaceAI": workspace_ai.choice(db(),app) if user and user["role"]=="applicant" else None,
             "chatFirst": ai_providers.preference(db(), "private") == "chatgpt",
             "chatReview": bool(user and user["role"] != "admin" and ai_web.chat_ready(db(), app)),
-            "recruiterSignup": not user and bool(app.config["RECRUITER_INVITE"]),
+            "recruiterSignup": not user,
+            "recoveryEnabled": access.email_ready(app.config),
             "sourceAvailable": not user and bool(app.config["DOWNLOADS"]),
         }
 
@@ -441,15 +444,8 @@ def create_app(overrides=None):
             raise ApiError("Enter a valid email address.")
         if role not in ("applicant", "recruiter"):
             raise ApiError("Select a valid role.")
-        if role == "recruiter":
-            invite = app.config["RECRUITER_INVITE"]
-            supplied = body.get("invite", "")
-            if (
-                not invite
-                or not isinstance(supplied, str)
-                or not secrets.compare_digest(invite.encode(), supplied.encode())
-            ):
-                raise ApiError("The recruiter invitation code is incorrect.", 403)
+        promoter = access.referrer(db(), body.get("invite", ""), email,
+                                   app.config["RECRUITER_INVITE"], ApiError)
         identity = str(uuid4())
         password_hash = generate_password_hash(password)
         try:
@@ -458,8 +454,10 @@ def create_app(overrides=None):
                     "INSERT INTO users(id,name,email,password_hash,role,created) VALUES (?,?,?,?,?,?)",
                     (identity, name, email, password_hash, role, now()),
                 )
+                if promoter:
+                    db().execute("INSERT INTO referral_signups VALUES(?,?,'pending')",(identity,promoter))
                 if app.config["MAIL_ENABLED"]:
-                    send_account_link(identity, "verify")
+                    send_verification(identity)
         except sqlite3.IntegrityError as error:
             raise ApiError(
                 "Unable to register this address. Try signing in or contacting your administrator.", 409
@@ -475,21 +473,18 @@ def create_app(overrides=None):
         session.clear()
         return jsonify(session_payload(None))
 
-    def send_account_link(user_id, kind):
+    def send_verification(user_id):
         stamp = int(time.time())
-        lifetime = 3600 if kind == "reset" else 86400
-        token = create_token(db(), user_id, kind, lifetime)
-        subject = (
-            "Reset your SmartHire password" if kind == "reset" else "Verify your SmartHire email address"
-        )
-        link = f"{app.config['PUBLIC_URL']}/#{kind}={token}"
+        token = create_token(db(), user_id, "verify", 86400)
+        subject = "Verify your SmartHire email address"
+        link = f"{app.config['PUBLIC_URL']}/#verify={token}"
         db().execute(
             "DELETE FROM outbox WHERE user_id=? AND subject=? AND sent_at IS NULL",
             (user_id, subject),
         )
         queue_email(
             db(),
-            f"{kind}:{user_id}:{stamp}:{uuid4()}",
+            f"verify:{user_id}:{stamp}:{uuid4()}",
             user_id,
             subject,
             f"{subject} with this link:\n\n{link}\n\nIf you did not request this, you can ignore this email.",
@@ -503,7 +498,7 @@ def create_app(overrides=None):
         if not user["verified"]:
             limit("verify-user", user["id"], 4, 3600)
             with write(db()):
-                send_account_link(user["id"], "verify")
+                send_verification(user["id"])
         return jsonify(ok=True)
 
     @app.post("/api/verification")
@@ -515,42 +510,50 @@ def create_app(overrides=None):
             if not identity:
                 raise ApiError("This verification link is invalid or has expired.")
             db().execute("UPDATE users SET verified=1 WHERE id=?", (identity,))
+            access.verified(db(),identity,app.secret_key)
         if session.get("uid") == identity:
             g.pop("user", None)
         return jsonify(session_payload(account()))
 
     @app.post("/api/password/request")
     def request_password():
-        if not app.config["MAIL_ENABLED"]:
-            raise ApiError("Contact your administrator to reset your password.", 503)
+        if not access.email_ready(app.config):
+            raise ApiError("Email delivery is not configured. Please contact support.", 503)
         email = required_string(json_body(), "email", 254).lower()
+        if not EMAIL.fullmatch(email):
+            raise ApiError("Enter a valid email address.")
         limit("reset-ip", request.remote_addr or "", 15, 3600)
         limit("reset-email", email, 4, 3600)
-        user = db().execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
-        if user:
-            with write(db()):
-                send_account_link(user["id"], "reset")
+        limit("reset-wait", email, 1, 60)
+        with write(db()):
+            access.issue(db(),email,queue_email)
         return jsonify(ok=True)
 
     @app.post("/api/password/reset")
     def reset_password():
         body = json_body()
-        token = required_string(body, "token", 100)
         password = required_password(body)
         limit("reset-use-ip", request.remote_addr or "", 15, 3600)
+        email = required_string(body, "email", 254).lower()
+        code = required_string(body, "code", 6)
+        if not re.fullmatch("[0-9]{6}", code):
+            raise ApiError("Enter the six-digit email code.")
+        limit("reset-use-email",email,15,3600)
         password_hash = generate_password_hash(password)
         with write(db()):
-            identity = consume_token(db(), token, "reset")
-            if not identity:
-                raise ApiError("This password reset link is invalid or has expired.")
-            db().execute(
-                "UPDATE users SET password_hash=?,verified=1,auth_version=auth_version+1 WHERE id=?",
-                (password_hash, identity),
-            )
-            db().execute("DELETE FROM account_tokens WHERE user_id=?", (identity,))
-            db().execute(
-                "DELETE FROM login_sessions WHERE user_id=? OR digest=?", (identity, session_digest())
-            )
+            uid = access.consume(db(), email, code, app.secret_key)
+            if uid:
+                db().execute(
+                    "UPDATE users SET password_hash=?,verified=1,auth_version=auth_version+1 WHERE id=?",
+                    (password_hash, uid),
+                )
+                access.verified(db(),uid,app.secret_key)
+                for table in ("account_tokens","session_codes","recovery_codes"):
+                    db().execute(f"DELETE FROM {table} WHERE user_id=?", (uid,))
+                db().execute("DELETE FROM outbox WHERE user_id=? AND sent_at IS NULL AND substr(id,1,8)='recover:'",(uid,))
+                db().execute("DELETE FROM login_sessions WHERE user_id=? OR digest=?", (uid, session_digest()))
+        if not uid:
+            raise ApiError("The code is invalid or expired. Request a new code after five attempts.")
         session.clear()
         return jsonify(session_payload(None))
 

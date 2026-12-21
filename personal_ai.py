@@ -5,6 +5,7 @@ import re
 import time
 import review_jobs as jobs
 import resume_studio as studio
+import account_access as access
 from uuid import uuid4
 
 from flask import jsonify, request, session
@@ -275,6 +276,17 @@ def setup(app, db, require, limit):
         body, c = json_body(), db()
         limit("personal-settings", user["id"], 40, 3600)
         action = body.get("action")
+        if action == "redeem":
+            with write(c):
+                if user["role"]=="admin" or body.get("confirm") is not True:
+                    raise ApiError("Confirm the extra call allowance.",403)
+                locked = c.execute("UPDATE personal_ai SET busy_until=busy_until WHERE sid=? AND revision=?",
+                                   (binding(),required_string(body,"revision",64)))
+                row = current(c,user)
+                if not row or not locked.rowcount:
+                    raise ApiError("Refresh your API settings.",409)
+                access.boost(c,user["id"],row,jobs.usage(c,user["id"],binding()),ApiError)
+            return jsonify(settings(c,app,user))
         if action == "remove":
             with write(c):
                 c.execute("DELETE FROM personal_ai WHERE sid=? AND revision=?", (binding(), required_string(body, "revision", 64)))

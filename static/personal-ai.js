@@ -69,7 +69,7 @@ function personalSettings(config, expanded = false) {
   return `<div class="pa-settings">
     ${active ? `<div class="pa-active"><strong>${e(options[active.provider])} · ${e(active.model)}</strong>
       ${tool('Remove key','pa-remove','','text-button',active.revision)}</div>` : ''}
-    ${active && expanded ? apiAllowance(config.usage)+apiTest(config) : ''}
+    ${active && expanded ? apiAllowance(config.usage)+rewardBoost(config)+apiTest(config) : ''}
     <details ${expanded && !active ? 'open' : ''}><summary>${active ? 'Change provider, model or key' : 'Use my API key · Get answers here'}</summary>
       <form data-sh="pa-connect" autocomplete="off" class="pa-form">
         <p>Choose a provider you trust. Use a restricted API key with a spending limit where available. A chat subscription or password cannot be used here.</p>
@@ -79,7 +79,7 @@ function personalSettings(config, expanded = false) {
         </div>
         ${modelPicker(active)}
         <details class="budget-options"><summary>Usage limits & cost estimates</summary>
-        ${field('Maximum calls per day (UTC)','dayLimit',config.usage?.cap || 20,'number','min="1" max="200" required')}
+        ${field('Maximum calls per day (UTC)','dayLimit',config.usage?.base || 20,'number','min="1" max="200" required')}
         <div class="coach-selects">${field('Input USD / 1M tokens','inputPrice','','number','step="any" min="0" max="10000"')}
         ${field('Output USD / 1M tokens','outputPrice','','number','step="any" min="0" max="10000"')}</div>
         <small>Optional prices from your model provider. Usage counts attempts across your account. Set a billing cap with the provider too.</small></details>

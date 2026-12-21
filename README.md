@@ -46,11 +46,11 @@ Each email has one role. The sign-in form asks for email and password. Optional 
 | Recruiter | Overview, Job postings, Candidates, Interviews, Compare resumes, Hiring team, AI workspace, Settings | Their own job postings and applications submitted to those postings, including submitted files, decisions and reports. A delegated reviewer sees only role and skill summaries for shared applications. |
 | Administrator | Administration, Accounts, Job moderation, Complaints, Activity log, AI integrations, Settings | Account access, company checks, reports, usage, spending limits and plan management. No access to submitted files, interview notes or private reviews. |
 
-Recruiter registration requires the deployment's invitation code. If the code is unset, existing recruiters can still sign in. Use **Account menu → Sign out** to use a different account. Tabs in the same browser profile share a login and refresh on account changes. Signing out revokes that session on the server. Upgrading from a version without server-side session records requires users to sign in again.
+Both applicants and recruiters can register without a code. Settings → Invite & earn provides a shareable referral link. See [email and reward setup](PRODUCTION.md#account-access-and-referral-credits). Use **Account menu → Sign out** to use a different account. Tabs in the same browser profile share a login and refresh on account changes. Signing out revokes that session on the server. Upgrading from a version without server-side session records requires users to sign in again.
 
 ## Final project walkthrough
 
-1. Create a **Recruiter** account with an invitation. Use **Post a job**, specify the skills to check and optionally set an application deadline in UTC. Sign out or use another browser profile for the applicant.
+1. Create a **Recruiter** account. Use **Post a job**, specify the skills to check and optionally set an application deadline in UTC. Sign out or use another browser profile for the applicant.
 2. Create an **Applicant** account using another email. In **My resume**, save a private PDF or DOCX of up to 5 MB. No recruiter receives this file. To apply, choose **Browse jobs**, open the posting and explicitly select the saved resume or upload a different file. Select **Submit application**. The recruiter gets a copy of the submitted version. Replacing or removing the private file leaves that copy unchanged.
 3. In **My applications**, open the resume review. Applicants see the role match, rating breakdown, skills evidence and specific edits. **Interview prep** provides practice questions, answer guidance, follow-ups, a checklist and a downloadable guide. **Application details** shows the submitted file, dated timeline and withdrawal option. Withdrawing removes the submission and revokes access through the app. It cannot recall copies already downloaded.
 4. In the recruiter account, use **Candidates** to filter by job, status, score, skills, reported experience or date. Open **Interview guide** for a screened candidate to see the plan and download a scorecard. Download the filtered list as a CSV or PDF. A posting with applications can be closed, archived or restored as closed. A posting without applications can be deleted.
@@ -62,10 +62,10 @@ When sample mode is enabled, the sign-in page also offers separate **Applicant d
 
 The default Compose file runs a web service and a background worker on a shared SQLite volume. An optional second Compose file runs PostgreSQL. Use a same-host HTTPS reverse proxy in front of port 3000. Compose binds the web service to loopback. The proxy must forward the request host, HTTPS protocol, and client address. Keep demo mode disabled for an installation that handles real applicant data.
 
-1. Copy `.env.example` to `.env`. Generate independent random values for `SH_SECRET_KEY` and `SH_RECRUITER_INVITE`. For example, run `python3 -c 'import secrets; print(secrets.token_urlsafe(48))'` once for each value. Generate `SH_FILE_KEY` with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`. Protect these keys separately from the database. Keep `.env` out of version control.
+1. Copy `.env.example` to `.env`. Generate a random `SH_SECRET_KEY`. For example, run `python3 -c 'import secrets; print(secrets.token_urlsafe(48))'` once. Generate `SH_FILE_KEY` with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`. Protect these keys separately from the database. Keep `.env` out of version control.
 2. Set `SH_TRUSTED_HOSTS` to your application hostname and `127.0.0.1` for the internal health check. Set `SH_PUBLIC_URL` to the public HTTPS origin for OAuth, MCP or SMTP.
 3. Run `docker compose up -d --build`. Use `docker compose ps` and `docker compose logs web worker` to check startup. Verify `/healthz` through the HTTPS address.
-4. Create the first recruiter through **Create an account**, select **Recruiter**, and enter the invitation code. Applicant registration is available from the same page without an invitation. Remove the invitation from `.env` and recreate the web service after onboarding if no more recruiter signups are planned.
+4. Select **Create an account** and choose **Recruiter** or **Applicant**. A referral code is optional and never grants elevated permissions.
 
 5. Create a dedicated administrator account using `docker compose exec web flask --app wsgi create-admin admin@example.com`. Replace the address with an unregistered address you control. Enter a unique password when prompted, sign in through the normal sign-in page, and enable two-factor authentication in Settings. There is no public admin signup or default password. Use `flask --app wsgi create-admin admin@example.com` in a local virtual environment.
 
@@ -82,7 +82,6 @@ pip install -r requirements.txt
 python prepare_model.py
 export SH_DATABASE="$PWD/instance/smarthire.sqlite3"
 export SH_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
-export SH_RECRUITER_INVITE=local-recruiter-invite
 export SH_DEVELOPMENT=1
 export SH_DEMO_ENABLED=1
 uvicorn asgi:app --host 127.0.0.1 --port 3000 --no-access-log --no-proxy-headers

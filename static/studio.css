@@ -118,3 +118,30 @@
  .studio-heading .file-actions[open] { width:100% }
 }
 
+
+/* Account access and referrals */
+.auth-input{position:relative;display:flex;align-items:center;min-width:0}
+.auth-input>:first-child.bi{position:absolute;inset-inline-start:14px;color:var(--muted);pointer-events:none}
+.auth-card .auth-input input{padding-inline:40px 45px;min-height:46px}
+.eye-control{position:absolute;inset-inline-end:2px;display:grid;place-items:center;background:transparent;color:var(--muted);width:43px;height:42px;border:none;border-radius:8px}
+.eye-control:hover,.eye-control:focus-visible{color:var(--accent);background:var(--purple-bg)}
+.auth-label,.reward-head{display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap}
+.auth-label{font-weight:650;font-size:13px}
+.auth-label .text-button{font-size:12px;min-height:23px;padding:0}
+.auth-card form#auth-form{gap:13px}
+.auth-card .field+.field{margin-block-start:0}
+.recovery-page{min-height:100dvh;background:radial-gradient(ellipse at 50% 0%,var(--purple-bg),transparent 70%);display:grid;place-items:center;padding:26px 14px;grid-template-columns:minmax(0,1fr)}
+.recovery-page .brand{margin-bottom:24px}
+.recovery-symbol{display:grid;place-items:center;width:44px;height:44px;background:var(--purple-bg);color:var(--accent);border-radius:12px;margin-bottom:14px}
+.recovery-symbol i{font-size:22px}
+.recovery-back{display:flex;align-items:center;justify-content:center;gap:8px;margin:14px auto 0}
+.recovery-page .pin-input{font-size:22px;letter-spacing:.28em;font-weight:650;text-align:center;font-variant-numeric:tabular-nums;margin-top:-10px}
+.recovery-page .mail-off{margin:18px 0;padding:16px;background:var(--purple-bg);border-radius:12px}
+.reward-code{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:8px;border:1px dashed var(--accent);border-radius:12px;padding:10px 14px;background:var(--purple-bg)}
+.reward-code code{font-size:15px;color:var(--ink);font-weight:650;letter-spacing:.05em;overflow-wrap:anywhere}
+.reward-head strong,.reward-pill{color:var(--accent-dark);font-size:14px}
+.reward-gift{display:flex;align-items:center;gap:10px}
+.reward-gift i{font-size:20px;color:var(--accent)}
+.reward-boost{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px;background:var(--purple-bg);border-radius:12px}
+.reward-boost small{flex-basis:100%}
+

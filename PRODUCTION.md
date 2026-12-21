@@ -1,5 +1,15 @@
 # SmartHire release and operations
 
+## Account access and referral credits
+
+Registration is open to applicants and recruiters. A referral cannot grant a job, team membership or admin access. An old `SH_RECRUITER_INVITE` remains acceptable without a reward. A missing code is valid. Invalid codes can be corrected or removed.
+
+**Email OTP.** Choose one transport. For the hosted pilot, add `BREVO_API_KEY` and `SMTP_FROM` to the existing service's private variables. Use a dedicated [Brevo transactional key](https://app.brevo.com/settings/keys/api) and a plain sender address verified with Brevo. Wait for sender approval, deploy the changes and test delivery to an address you control. HTTPS delivery enables password recovery and voluntary address verification. It leaves automatic application mail and mandatory verification off. For full SMTP mail use `SH_ENABLE_SMTP=1` on Railway, SMTP settings and a host that supports outbound SMTP. Keep key material out of Git and logs. Check your provider's free allowance and sending restrictions.
+
+A reset request returns the same response for registered and unknown addresses. The six-digit code is valid for ten minutes and five guesses. A replacement invalidates its predecessor. Request limits are one per minute and four per hour per address. Password changes revoke login sessions and preserve authenticator enrollment. The recovery worker receives a derived key in hosted mode. Self-hosted web and worker services should share the same environment as in Compose. With no mail transport, the recovery page explains the outage. `recoveryEnabled` in `/api/session` signals configuration only. Verify actual delivery before relying on it.
+
+**Referrals.** Open Settings → Invite & earn. On the first email confirmation for an eligible signup, the referring account earns five credits, up to ten awards per UTC month. The system stores a keyed address fingerprint across account deletions for duplicate prevention. Include this in your data retention policy. At the configured daily personal API cap, a user can explicitly redeem one credit on the API Key page for an extra call allowance. A boost ends at UTC midnight, logout or a key change. The maximum remains 200 attempts a day. The external provider bills the user's key under its own quotas. No balance transfer or provider tokens are promised.
+
 ## What a visitor can do
 
 Sign in as an applicant and open **Resume**. The Railway launcher sets `SH_API_ONLY_REVIEWS=1`. For equivalent self-hosted operation set this on both web and worker, enable `SH_PERSONAL_AI=1` and configure the existing encryption and session secrets. The sample pilot has its own offline workflows.

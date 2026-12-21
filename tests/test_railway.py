@@ -30,6 +30,14 @@ class Railway(unittest.TestCase):
         self.assertNotIn("OPENAI_API_KEY", settings)
         self.assertIn("healthcheck.railway.app", settings["SH_TRUSTED_HOSTS"].split(","))
 
+    def test_optional_invite_and_recovery_transport(self):
+        del self.env["SH_RECRUITER_INVITE"]
+        settings=configured({**self.env,"BREVO_API_KEY":"fictional","SMTP_FROM":"sender@example.test"})
+        self.assertNotIn("SH_RECRUITER_INVITE",settings)
+        self.assertEqual(settings["SMTP_FROM"],"sender@example.test")
+        self.assertEqual(settings["BREVO_API_KEY"],"fictional")
+        self.assertNotIn("SMTP_HOST",settings)
+
     def test_no_untrusted_fallback(self):
         for override in [
             {"RAILWAY_PUBLIC_DOMAIN": ""},

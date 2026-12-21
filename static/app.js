@@ -8,21 +8,86 @@ function renderVerification(message = '') {
   </main>`;
 }
 
-function showRecovery(mode, token = '', message = '') {
-  const resetting = mode === 'reset';
-  app.innerHTML = `<main id="main" class="startup-error">
-    <h1>${resetting ? 'Set a new password' : 'Reset your password'}</h1>
-    <form id="recovery-form" data-mode="${mode}" data-token="${escapeHtml(token)}" class="auth-card">
-      ${resetting ? '<label class="field">New password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label>' :
-        '<label class="field">Email address<input name="email" type="email" required maxlength="254" autocomplete="email"></label>'}
-      <p class="form-error" role="alert" hidden></p>
-      ${message ? `<p role="status">${escapeHtml(message)}</p>` : ''}
-      <button class="btn primary" type="submit">${resetting ? 'Save new password' : 'Send reset link'}</button>
-    </form>
-    <a class="text-button" href="/">Back to sign in</a>
-  </main>`;
+let promoCode = '';
+function emailInput(value='', readOnly=false) {
+  return `<div class="field"><label for="auth-email">Email address</label>
+    <div class="auth-input">${icon('envelope')}<input id="auth-email" type="email" name="email" autocomplete="email"
+      maxlength="254" required value="${e(value)}" ${readOnly?'readonly':''} dir="ltr"></div></div>`;
 }
-
+function passwordInput(label, key='password', current=false) {
+  return `<div class="field"><div class="auth-label"><label for="auth-${key}">${label}</label>
+    ${current?'<button type="button" class="text-button recover-link" data-action="recover">Forgot password?</button>':''}</div>
+    <div class="auth-input">${icon('lock')}<input id="auth-${key}" type="password" name="${key}" dir="ltr" autocomplete="${current?'current':'new'}-password"
+    ${current?'':'minlength="12"'} required maxlength="128">
+    <button type="button" class="eye-control" aria-label="Show password" aria-pressed="false" aria-controls="auth-${key}">${icon('eye')}</button></div></div>`;
+}
+let resendAfter=0, recoveryTimer;
+function showRecovery(mode, email='', message='') {
+  clearInterval(recoveryTimer);
+  const reset = mode === 'reset';
+  const enabled = sessionInfo.recoveryEnabled;
+  document.title='Reset your password | SmartHire';
+  app.innerHTML = `<main id="main" class="recovery-page">
+    <div class="auth-container">
+      <a class="brand" href="/signin"><img src="/static/assets/favicon.png" alt="">SmartHire</a>
+      <section class="auth-card">
+        <span class="recovery-symbol">${icon(reset?'envelope-check':'shield-lock')}</span>
+        <h2>${reset?'Set a new password':'Reset your password'}</h2>
+        ${enabled?`<p>${reset?'If your account exists, check your inbox for a six-digit code. It expires in 10 minutes.':'Enter your account email to receive a one-time code.'}</p>
+        <form id="recovery-form" data-mode="${mode}">
+          ${emailInput(email,reset)}
+          ${reset?`<div class="auth-label"><label for="email-pin">Email code</label>
+            <button type="button" class="text-button" id="send-again">Resend code</button></div>
+            <input class="pin-input" id="email-pin" name="code" type="text" required inputmode="numeric" autocomplete="one-time-code"
+              maxlength="6" pattern="[0-9]{6}" placeholder="000000" dir="ltr">
+            ${passwordInput('New password')}${passwordInput('Confirm password','confirm')}
+            <small>Use at least 12 characters.</small>`:''}
+          <p class="form-error" role="alert" hidden></p>
+          <p class="auth-status" role="status" ${message?'':'hidden'}>${e(message)}</p>
+          <button class="btn primary" type="submit">${reset?'Save new password':'Send email code'} ${icon(reset?'check-lg':'send')}</button>
+          ${reset?'<button type="button" class="text-button" id="change-recovery-email">Change email address</button>':''}
+        </form>`:'<p class="mail-off" role="status">Email recovery is temporarily unavailable. Please contact your SmartHire administrator.</p>'}
+        <a class="text-button recovery-back" href="/signin">${icon('arrow-left')} Back to sign in</a>
+      </section>
+    </div>
+  </main>`;
+  document.querySelector(reset?'#email-pin':'#auth-email')?.focus();
+  const resend=document.getElementById('send-again');
+  if(!resend)return;
+  function tick(){
+    if(!resend.isConnected){ clearInterval(recoveryTimer);return; }
+    const seconds=Math.max(0,Math.ceil((resendAfter-Date.now())/1000));
+    resend.disabled=seconds>0;
+    resend.textContent=seconds?(urdu?'دوبارہ بھیجیں ':'Resend in ')+seconds+'s':(urdu?'دوبارہ بھیجیں':'Resend code');
+    if(!seconds)clearInterval(recoveryTimer);
+  }
+  recoveryTimer=setInterval(tick,1000);
+  tick();
+}
+document.addEventListener('click', async event=>{
+  const btn=event.target.closest('button');
+  if(!btn)return;
+  if(btn.matches('.eye-control')){
+    const input=document.getElementById(btn.getAttribute('aria-controls'));
+    const reveal=input.type==='password';
+    input.type=reveal?'text':'password';
+    btn.innerHTML=icon(reveal?'eye-slash':'eye');
+    btn.setAttribute('aria-pressed',String(reveal));
+    btn.setAttribute('aria-label',urdu?(reveal?'پاس ورڈ چھپائیں':'پاس ورڈ دکھائیں'):(reveal?'Hide password':'Show password'));
+  }else if(btn.id==='change-recovery-email'){
+    showRecovery('request',btn.form.elements.email.value);
+  }else if(btn.id==='send-again'){
+    const form=btn.form;
+    btn.disabled=true;
+    formError(form,'');
+    try{
+      await post('/password/request',{email:form.elements.email.value});
+      if(!form.isConnected)return;
+      resendAfter=Date.now()+60000;
+      showRecovery('reset',form.elements.email.value,'Use the latest code from your email.');
+    }catch(error){formError(form,error.message);btn.disabled=false;}
+  }
+});
 async function submitRecovery(form) {
   const submit = form.querySelector('[type="submit"]');
   const values = Object.fromEntries(new FormData(form));
@@ -30,16 +95,16 @@ async function submitRecovery(form) {
   formError(form, '');
   try {
     if (form.dataset.mode === 'reset') {
-      sessionInfo = await api('/password/reset', {
-        method: 'POST', body: { password: values.password, token: form.dataset.token },
-      });
+      if(values.password!==values.confirm)throw Error('Passwords do not match.');
+      sessionInfo = await post('/password/reset',{password:values.password,email:values.email,code:values.code});
       sessionChannel?.postMessage('changed');
       signUp = false;
       renderAuth();
       notify('Password updated. Sign in with your new password.');
     } else {
-      await api('/password/request', { method: 'POST', body: { email: values.email } });
-      showRecovery('request', '', 'If the address has an account, a reset link will arrive by email.');
+      await post('/password/request',{email:values.email});
+      resendAfter=Date.now()+60000;
+      showRecovery('reset',values.email);
     }
   } catch (error) {
     formError(form, error.message);
@@ -142,7 +207,7 @@ function renderAuth(error = '') {
       <label><input type="radio" name="role" value="applicant" checked><span>${icon('mortarboard')} Applicant</span></label>
       <label><input type="radio" name="role" value="recruiter"><span>${icon('briefcase')} Recruiter</span></label>
     </fieldset>
-    <label class="field" id="invite-field" hidden>Recruiter invitation code<input name="invite" maxlength="180" disabled autocomplete="off"></label>` : '';
+    ` : '';
   const samples = !signUp && sessionInfo.demoEnabled ? `
     <section class="sample-picker" aria-label="Demo workspaces">
       <h3>Explore with sample data</h3>
@@ -170,12 +235,13 @@ function renderAuth(error = '') {
           <form id="auth-form">
             ${accountChoice}
             ${signUp ? '<label class="field">Full name<input name="name" autocomplete="name" required maxlength="100"></label>' : ''}
-            <label class="field">Email address<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
-            <label class="field">Password<input name="password" type="password" autocomplete="${signUp ? 'new-password' : 'current-password'}" ${signUp ? 'minlength="12"' : ''} maxlength="128" required></label>
-            ${signUp ? '<small>Use at least 12 characters.</small>' : ''}
+            ${emailInput()}
+            ${passwordInput('Password','password',!signUp)}
+            ${signUp?`<small>Use at least 12 characters.</small>
+              <label class="field" id="invite-field">Referral code (optional)
+              <input type="text" name="invite" value="${e(promoCode)}" dir="ltr" spellcheck="false" maxlength="180" autocomplete="off" placeholder="SH-…"></label>`:''}
             <p class="form-error" role="alert" ${error ? '' : 'hidden'}>${escapeHtml(error)}</p>
             <button class="btn primary" type="submit">${signUp ? 'Create account' : 'Sign in'} ${icon('arrow-right')}</button>
-            ${sessionInfo.mailEnabled && !signUp ? '<button type="button" class="text-button recover-link" data-action="recover">Forgot your password?</button>' : ''}
           </form>
           <p class="auth-switch">${signUp ? 'Already registered?' : 'New to SmartHire?'} <button type="button" class="text-button" data-action="auth-toggle">${signUp ? 'Sign in' : 'Create an account'}</button></p>
           ${!signUp && sessionInfo.googleEnabled ? '<a class="btn secondary" href="/auth/google">Sign in with Google</a>' : ''}
@@ -198,8 +264,13 @@ async function submitAuth(form) {
     });
     if(logged.challenge) return otpDialog();
     sessionInfo=logged;
+    const referred=signUp && form.elements.invite?.value.trim();
     sessionChannel?.postMessage('changed');
     await startWorkspace();
+    if(referred && sessionInfo.user?.verified && state.hub?.referral?.joined && sessionInfo.recoveryEnabled){
+      box('Referral code applied.','Confirm your email to complete the referral.',
+        actionRow(tool('Verify my email','email-code','envelope-check','btn primary')));
+    }
   } catch (error) {
     if (error.code === 403 || error.code === 409) {
       const current = await api('/session').catch(() => null);
@@ -271,10 +342,15 @@ async function bootstrap() {
     const requestId=new URLSearchParams(location.search).get('connect');
     if(requestId&&location.pathname==='/signin'){try {sessionStorage.setItem('ai-connect',requestId);} catch {}}
     const link = new URLSearchParams(location.hash.slice(1));
+    if(!sessionInfo.user && /^SH-[A-Z2-7]{13}$/i.test(link.get('ref')||'')){
+      promoCode=link.get('ref').toUpperCase();
+      signUp=true;
+      history.replaceState(null,'','/signin');
+    }
     if (link.has('verify') || link.has('reset')) {
       history.replaceState(null, '', '/');
       if (link.has('reset')) {
-        showRecovery('reset', link.get('reset'));
+        showRecovery('request');
         return;
       }
       try {
@@ -1320,7 +1396,7 @@ const actions = {
   activity: showActivity,
   search: showSearch,
   close: () => dialog.close(),
-  recover: () => showRecovery('request'),
+  recover: () => showRecovery('request',document.querySelector('#auth-email')?.value),
   'resend-verification': async () => {
     await api('/verification/resend', { method: 'POST' });
     renderVerification('A new verification email is on its way.');
@@ -1464,13 +1540,6 @@ document.addEventListener('change', async event => {
   if (control.id === 'chart-period') {
     chartPeriod = Number(control.value);
     drawChart();
-  }
-  if (control.matches('#auth-form [name="role"]')) {
-    const invite = document.querySelector('#invite-field');
-    const code = invite.querySelector('input');
-    invite.hidden = code.disabled = control.value !== 'recruiter';
-    code.required = !invite.hidden;
-    if (invite.hidden) code.value = '';
   }
   if (control.id === 'decision' && role === 'recruiter') {
     const id = control.dataset.id;

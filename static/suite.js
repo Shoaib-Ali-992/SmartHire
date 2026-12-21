@@ -252,7 +252,7 @@ Object.assign(toolHandlers, {
       `<h3>Applicants</h3><p>Your profile and private review stay in your account. Applying shares a copy with the job owner. Authorized team reviewers can see skill matches and gaps. Withdraw an application to remove its live record.</p>
     <h3>Processing</h3><p>SmartHire extracts document text and analyzes job-related evidence. ${sessionInfo.aiEnabled ? 'Selected excerpts may be sent to an external AI provider.' : 'Automatic external analysis is off.'} Optional personal AI uses your own key and sends the data described at confirmation to your provider. Sign out to remove the session key. Voice dictation may use your browser’s speech service. Avoid sensitive information.</p>
     <h3>Hiring decisions</h3><p>Only submit lawful, accurate material you have permission to share. Verify generated content. Recruiters must use job-related evidence, offer accommodations and make decisions themselves. Never charge applicants to apply.</p>
-    <h3>Account controls</h3><p>Sessions use cookies. Interface preferences and practice progress may be kept on your device. Account deletion removes live records. Previously downloaded files, sent email and backups may remain. Use Settings to contact the administrator.</p>`,
+    <h3>Account controls</h3><p>Sessions use cookies. Interface preferences and practice progress may be kept on your device. Account deletion removes live account records. A keyed fingerprint of rewarded addresses remains to prevent repeat referral claims. Previously downloaded files, sent email and backups may remain. Use Settings to contact the administrator.</p>`,
     ),
 });
 Object.assign(formHandlers, {
@@ -1069,6 +1069,40 @@ toolHandlers.revoke = async (email) => {
   await changed('Access revoked.');
 };
 
+function referralCard(data){
+  if(!data||demo)return '';
+  return card('Invite & earn',`<div class="reward-head">
+    <span class="reward-gift">${icon('gift')}<strong>${data.balance} <span>credits available</span></strong></span>
+    <small>${data.pending} <span>pending</span> · ${data.earned} <span>earned</span></small></div>
+    <p>Share your link or code. Earn 5 SmartHire credits when a new user signs up with it and verifies their email. Up to 10 rewards per month.</p>
+    <div class="reward-code"><code dir="ltr" translate="no">${e(data.code)}</code>${tool('Copy code','copy-ref','copy','text-button','code')}</div>
+    ${actionRow(tool('Copy invite link','copy-ref','link-45deg','btn primary','link'),'<a class="btn secondary" href="#api-key">API Key</a>')}
+    <small>At your daily limit, redeem one credit for one extra SmartHire API call. Your provider still charges your own key.</small>
+    ${data.joined?'<p>Referral code applied.</p>':''}
+    ${data.confirmed?'':sessionInfo.recoveryEnabled?tool('Verify my email','email-code','envelope-check'):
+       '<small>Rewards stay pending until email verification is available.</small>'}`);
+}
+toolHandlers['copy-ref']=async which=>{
+  const {code}=state.hub.referral;
+  const value=which==='link'?location.origin+'/signin#ref='+encodeURIComponent(code):code;
+  try {await navigator.clipboard.writeText(value);notify('Copied.');}
+  catch{box('Share your invitation','Select and copy the text.',`<input dir="ltr" readonly value="${e(value)}">`); $sh('input',dialog).select();}
+};
+toolHandlers['redeem-ref']=async(revision,btn)=>{
+  if(!confirm('Use one credit to allow one more API call today with this key? Your provider may charge you. The extra allowance expires at midnight UTC, sign-out or key change.'))return;
+  await post('/personal-ai',{action:'redeem',revision,confirm:true});
+  await refreshWorkspace();
+  await refreshPersonal(btn,'One extra call enabled for today.');
+};
+function rewardBoost(config){
+  const r=state.hub?.referral, stats=config.usage;
+  if(!r||!stats||(!r.balance&&!stats.extra))return '';
+  return `<div class="reward-boost">${icon('gift')}<strong>${r.balance} <span>credits available</span></strong>
+    ${stats.extra?`<span>+${stats.extra} <span>calls unlocked today</span></span>`:''}
+    ${r.balance && stats.calls===stats.cap && stats.cap<200?tool('Use 1 credit','redeem-ref','plus-lg','btn primary',config.active.revision):''}
+    <small>Redeem at your daily limit for an extra call on this key. Provider charges apply. Maximum 200 calls a day.</small></div>`;
+}
+
 function settingsPage() {
   const h = state.hub,
     p = h.profile,
@@ -1147,6 +1181,7 @@ function settingsPage() {
         'Monthly usage resets on the first day of each month, UTC.' +
           (p.plan_until ? ' Access through ' + e(p.plan_until) + '.' : ''),
       ) +
+        referralCard(h.referral) +
         card(
           'Help & complaints',
           shForm(
@@ -1466,6 +1501,20 @@ toolHandlers.preview = async (_, btn) => {
 
 // Locale entries apply to interface text only. User documents and employer content retain their original language.
 const translations = {
+  'Forgot password?':'پاس ورڈ بھول گئے؟','Email code':'ای میل کوڈ','Send email code':'ای میل پر کوڈ بھیجیں',
+  'Referral code (optional)':'ریفرل کوڈ (اختیاری)','Confirm password':'پاس ورڈ دوبارہ لکھیں',
+  'Change email address':'ای میل پتہ بدلیں','Invite & earn':'دعوت دیں اور کریڈٹ پائیں','Copy code':'کوڈ کاپی کریں',
+  'Copy invite link':'دعوتی لنک کاپی کریں','credits available':'دستیاب کریڈٹس','earned':'کمائے گئے','pending':'زیر التوا',
+  'Passwords do not match.':'دونوں پاس ورڈ مختلف ہیں۔','Verify my email':'میری ای میل کی تصدیق کریں',
+  'Enter your account email to receive a one-time code.':'عارضی کوڈ حاصل کرنے کے لیے اکاؤنٹ کا ای میل پتہ درج کریں۔',
+  'If your account exists, check your inbox for a six-digit code. It expires in 10 minutes.':'اگر اکاؤنٹ موجود ہے تو چھ ہندسوں کا کوڈ ای میل میں دیکھیں۔ یہ دس منٹ کے لیے مؤثر ہے۔',
+  'Email recovery is temporarily unavailable. Please contact your SmartHire administrator.':'فی الحال ای میل کے ذریعے پاس ورڈ بحال کرنے کی سہولت دستیاب نہیں۔ اپنے اسمارٹ ہائر کے منتظم سے رابطہ کریں۔',
+  'Share your link or code. Earn 5 SmartHire credits when a new user signs up with it and verifies their email. Up to 10 rewards per month.':'اپنا لنک یا کوڈ شیئر کریں۔ نیا صارف اس کے ذریعے اکاؤنٹ بنا کر ای میل کی تصدیق کرے تو آپ کو پانچ کریڈٹس ملیں گے۔ ہر ماہ زیادہ سے زیادہ دس انعامات۔',
+  'At your daily limit, redeem one credit for one extra SmartHire API call. Your provider still charges your own key.':'روزانہ کی حد پوری ہونے پر ایک کریڈٹ سے ایک اضافی کال کی اجازت مل سکتی ہے۔ فراہم کنندہ کی فیس آپ کی اپنی کلید پر لاگو ہوگی۔',
+  'Rewards stay pending until email verification is available.':'ای میل کی تصدیق دستیاب ہونے تک انعام زیرِ التوا رہے گا۔',
+  'Referral code applied.':'ریفرل کوڈ لگ گیا ہے۔','Use 1 credit':'ایک کریڈٹ استعمال کریں',
+  'New password':'نیا پاس ورڈ','Set a new password':'نیا پاس ورڈ بنائیں','Reset your password':'پاس ورڈ تبدیل کریں',
+  'Save new password':'نیا پاس ورڈ محفوظ کریں','Back to sign in':'سائن اِن پر واپس جائیں',
   "AI resume review": "اے آئی سے سی وی کا جائزہ",
   "Upload new resume": "نئی سی وی اپ لوڈ کریں",
   "Upload your resume": "اپنی سی وی اپ لوڈ کریں",

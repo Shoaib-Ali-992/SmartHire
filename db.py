@@ -6,6 +6,7 @@ import sqlite3
 from storage import postgres, Postgres
 from pathlib import Path
 from ai_schema import SQL
+from account_access import SCHEMA as ACCESS_SCHEMA
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -194,7 +195,7 @@ CREATE TABLE IF NOT EXISTS billing_events(id TEXT PRIMARY KEY, processed TEXT);
 """
 
 
-SCHEMA += SQL
+SCHEMA += SQL + ACCESS_SCHEMA
 
 
 def connect(path):

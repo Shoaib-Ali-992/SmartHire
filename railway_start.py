@@ -14,16 +14,20 @@ def configured(env):
     if env.get("RAILWAY_VOLUME_MOUNT_PATH") != "/data":
         raise SystemExit("Attach a persistent Railway volume at /data before deploying.")
     names = ("SH_SECRET_KEY", "SH_FILE_KEY", "SH_SETUP_CODE", "SH_RECRUITER_INVITE")
+    if not env.get("SH_RECRUITER_INVITE"):
+        names = names[:-1]
     keys = {name: env.get(name, "") for name in names}
     if len(set(keys.values())) != len(keys) or any(
         not re.fullmatch(r"[a-zA-Z0-9_-]{43}", value) for value in keys.values()
     ):
-        raise SystemExit("Set four independent URL-safe 32-byte secrets in Railway variables.")
+        raise SystemExit("Set independent URL-safe 32-byte secrets in Railway variables.")
     port = env.get("PORT", "3000")
     if not re.fullmatch(r"[1-9][0-9]{3,4}", port) or not 1024 <= int(port) <= 65535:
         raise SystemExit("Choose a valid unprivileged Railway port.")
     optional = {}
-    if env.get("SH_ENABLE_SMTP") == "1":
+    if env.get("BREVO_API_KEY") and env.get("SMTP_FROM"):
+        optional.update(BREVO_API_KEY=env["BREVO_API_KEY"], SMTP_FROM=env["SMTP_FROM"])
+    elif env.get("SH_ENABLE_SMTP") == "1":
         if not env.get("SMTP_HOST") or not env.get("SMTP_FROM"):
             raise SystemExit("Configure the SMTP host and sender before enabling email.")
         optional.update({key: env[key] for key in ("SMTP_HOST","SMTP_FROM","SMTP_PORT","SMTP_USERNAME",

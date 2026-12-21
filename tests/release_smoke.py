@@ -50,6 +50,8 @@ def inspect(origin, require_email=False, require_connector=False):
         check("Secure session cookie",all(x in cookie for x in ("secure","httponly","samesite=")))
         check("Demo and source downloads disabled",
               session.get("demoEnabled") is False and session.get("sourceAvailable") is False)
+        check("Recruiter registration",session.get("recruiterSignup") is True)
+        check("Email OTP configured",session.get("recoveryEnabled") is True,False)
         check("Email configured",session.get("mailEnabled") is True,require_email)
         check("MCP discovery",get("/.well-known/oauth-protected-resource/mcp").status_code==200,require_connector)
         for asset in ASSETS:
