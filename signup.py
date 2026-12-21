@@ -7,6 +7,7 @@ import smtplib
 from uuid import uuid4
 
 import account_access as access
+import account_mail
 from db import write
 
 LIFETIME = 600
@@ -22,12 +23,18 @@ def status(c, ticket):
     if not ticket:
         return None
     stamp = int(time.time())
-    row = c.execute("""SELECT p.email,p.role,p.name,p.expires,p.attempts,p.issued,r.code
+    row = c.execute("""SELECT p.email,p.role,p.name,p.expires,p.attempts,p.issued,p.sent,p.sends,p.next_attempt,r.code,d.state
         FROM pending_signups p LEFT JOIN referral_accounts r ON r.owner=p.promoter
+        LEFT JOIN signup_receipts d ON d.ticket=p.id AND d.challenge=p.challenge
         WHERE p.id=? AND p.expires>?""", (ticket, stamp)).fetchone()
     if not row:
         return None
-    return dict(email=row["email"], role=row["role"], name=row["name"], invite=row["code"] or "",
+    delivery = "queued"
+    if row["sent"]:
+        delivery = row["state"] if row["state"] in ("delivered","failed") else "accepted"
+    elif row["state"] in ("retrying","failed"):
+        delivery = row["state"]
+    return dict(delivery=delivery, remaining=max(0,5-row["attempts"]), email=row["email"], role=row["role"], name=row["name"], invite=row["code"] or "",
                 expiresIn=row["expires"] - stamp, locked=row["attempts"] >= 5,
                 resendIn=max(0, row["issued"] + COOLDOWN - stamp))
 
@@ -53,9 +60,10 @@ def resend(c, ticket, error):
                 next_attempt=?,sends=0,sent=0 WHERE id=? AND expires>? AND issued<=?""",
                 (stamp, stamp+LIFETIME, str(uuid4()), stamp, ticket, stamp, stamp-COOLDOWN)).rowcount:
             raise error("Start sign-up again to get a new code.", 409)
+        c.execute("DELETE FROM signup_receipts WHERE ticket=?", (ticket,))
 
 
-def complete(c, ticket, supplied, secret, created, error):
+def complete(c, ticket, supplied, secret, created, error, queue):
     uid = str(uuid4())
     with write(c):
         row = c.execute("""UPDATE pending_signups SET attempts=attempts+1
@@ -70,6 +78,7 @@ def complete(c, ticket, supplied, secret, created, error):
         if row["promoter"]:
             c.execute("INSERT INTO referral_signups VALUES(?,?,'pending')",(uid,row["promoter"]))
             access.verified(c,uid,secret)
+        account_mail.welcome(queue, c, uid, row["role"])
         c.execute("DELETE FROM pending_signups WHERE id=?", (ticket,))
         return c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
 
@@ -90,14 +99,28 @@ def mail_one(c, dispatch):
                 raise ValueError("Email verification unavailable")
             seed = access.recovery_seed(os.environ["SH_SECRET_KEY"])
         pin = code(seed,row["challenge"])
-        dispatch(dict(id="signup:"+row["challenge"], email=row["email"],subject="Verify your SmartHire sign-up",
+        message = dispatch(dict(id="signup:"+row["challenge"], email=row["email"],subject="Verify your SmartHire sign-up",
                       body=f"Your SmartHire sign-up code is {pin}.\n\n"
                       "Enter it in the browser where you started sign-up. It expires after 10 minutes. "
                       "Only the newest code works. Never share this code.\n\n"
                       "If you did not request an account, ignore this email."))
     except (OSError, smtplib.SMTPException, ValueError):
+        with write(c):
+            c.execute("""INSERT INTO signup_receipts(ticket,challenge,message,due,state)
+                SELECT id,challenge,'',0,? FROM pending_signups WHERE challenge=? AND sent=0
+                ON CONFLICT(ticket) DO UPDATE SET state=excluded.state""",
+                ("failed" if row["sends"]>=3 else "retrying",row["challenge"]))
         logging.getLogger(__name__).warning("Sign-up mail delivery unsuccessful (attempt %s)",row["sends"])
     else:
         with write(c):
-            c.execute("UPDATE pending_signups SET sent=1 WHERE challenge=?", (row["challenge"],))
+            accepted = c.execute("UPDATE pending_signups SET sent=1 WHERE challenge=? RETURNING id",
+                                 (row["challenge"],)).fetchone()
+            if accepted:
+                c.execute("DELETE FROM signup_receipts WHERE ticket=?",(accepted["id"],))
+            if accepted and isinstance(message,str) and 0 < len(message) <= 512:
+                c.execute("""INSERT INTO signup_receipts(ticket,challenge,message,due)
+                             VALUES(?,?,?,?) ON CONFLICT(ticket) DO NOTHING""",
+                          (accepted["id"],row["challenge"],message,int(time.time())+6))
+        if accepted:
+            logging.getLogger(__name__).info("Sign-up mail accepted by transport")
     return True

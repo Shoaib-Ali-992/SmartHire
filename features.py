@@ -2,6 +2,7 @@
 
 import base64
 from datetime import datetime, timezone
+from hashlib import sha256
 import io
 import json
 import os
@@ -152,6 +153,8 @@ def setup(app, db, require, account, limit, require_demo):
             'Queued API reports': rows("SELECT COUNT(*) AS n FROM review_jobs WHERE status IN ('Queued','Retrying','Running')")[0]['n'],
             'API reports needing attention': rows("SELECT COUNT(*) AS n FROM review_jobs WHERE status IN ('Limit reached','Unverified response','Check provider','Unavailable','Incomplete response')")[0]['n'],
             'Email verification': 'Configured' if access.email_ready(app.config) else 'Not configured',
+            'Sign-up email failures': rows("SELECT COUNT(*) AS n FROM pending_signups p LEFT JOIN signup_receipts r ON r.ticket=p.id WHERE p.expires>? AND r.state='failed'", int(time.time()))[0]['n'],
+            'Unsent account notices after a failed attempt': rows("SELECT COUNT(*) AS n FROM outbox WHERE sent_at IS NULL AND attempts>0 AND (substr(id,1,8)='welcome:' OR substr(id,1,8)='changed:')")[0]['n'],
             'Daily backup destination': 'Configured' if os.getenv('SH_BACKUP_DIR') else 'Not configured',
             'Database': 'PostgreSQL' if str(app.config['DATABASE']).startswith(('postgres://','postgresql://')) else 'SQLite',
             'Original file retention': (os.getenv('SH_RESUME_RETENTION_DAYS') or '0')+' days (0 disables expiry)',
@@ -202,6 +205,23 @@ def setup(app, db, require, account, limit, require_demo):
             and prices(role)
         )
 
+    @app.post('/api/account/sign-out-others')
+    @require()
+    def sign_out_others(user):
+        if body().get("confirm") is not True:
+            raise Error("Confirm signing out other sessions.",400)
+        uid = user["id"]
+        limit("revoke-others",uid,6,3600)
+        current = sha256(session["sid"].encode()).hexdigest()
+        with write(db()):
+            if not db().execute("SELECT 1 FROM login_sessions WHERE digest=? AND user_id=? AND expires>?",
+                                (current,uid,int(time.time()))).fetchone():
+                raise Error("Sign in again.",401)
+            db().execute("DELETE FROM login_sessions WHERE user_id=? AND digest<>?",(uid,current))
+            db().execute("DELETE FROM session_codes WHERE user_id=? AND purpose='login'",(uid,))
+            log(uid,"Signed out other sessions")
+        return jsonify(ok=True)
+
     @app.get('/api/hub')
     @require()
     def hub(user):
@@ -209,6 +229,9 @@ def setup(app, db, require, account, limit, require_demo):
         p = member(db(), uid)
         profile = {k: p[k] for k in PUBLIC + ('skills', 'blind', 'plan_until')}
         profile.update(
+            created=user['created'],
+            sessions=rows("SELECT COUNT(*) AS n FROM login_sessions WHERE user_id=? AND expires>?",
+                          uid,int(time.time()))[0]['n'],
             plan=plan(p),
             twoFactor=bool(p['totp']),
             billing=billing_ready(user['role']),

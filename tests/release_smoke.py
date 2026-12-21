@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import requests
 
 
-ASSETS = ("index.html", "studio.js", "studio.css", "app.js", "applicant.js", "dashboard.js", "suite.js", "workspace.css", "feedback.js", "feedback.css", "coach.js", "review-chat.js",
+ASSETS = ("index.html", "studio.js", "studio.css", "app.js", "onboarding.js", "applicant.js", "dashboard.js", "suite.js", "workspace.css", "feedback.js", "feedback.css", "coach.js", "review-chat.js",
           "personal-ai.js", "integrations.js", "release.js", "workspace-ai.js")
 
 

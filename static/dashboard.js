@@ -109,6 +109,7 @@ function applicantHome() {
   return `<div class="home-dashboard">
     <header class="home-heading"><h1><span>${first?'Welcome,':'My dashboard'}</span> <bdi translate="no">${e(first)}</bdi></h1>
       <div>${icon('calendar3')} ${dateLabel(new Date().toISOString())}</div></header>
+    ${starterGuide()}
     <div class="home-columns">
       ${resumeSpotlight()}
       <section class="panel home-next">

@@ -20,6 +20,7 @@ from db import application_event, connect, initialize, json_text, write
 from screening import ResumeError, extract_text
 import account_access as access
 import signup
+import account_mail
 from server import now, queue_email
 from storage import unlock, protect, daily_backup, file_key
 
@@ -253,6 +254,9 @@ def dispatch_mail(mail):
         import requests
         payload = dict(sender=dict(name="SmartHire",email=os.environ["SMTP_FROM"]),
                        to=[dict(email=mail["email"])],subject=mail["subject"],textContent=mail["body"])
+        rich = account_mail.render(mail)
+        if rich:
+            payload["htmlContent"] = rich
         try:
             with requests.Session() as http:
                 http.trust_env = False
@@ -260,6 +264,11 @@ def dispatch_mail(mail):
                     headers={"api-key":os.environ["BREVO_API_KEY"]},timeout=(4,10),allow_redirects=False)
                 if result.status_code != 201:
                     raise OSError("Email delivery failed")
+                try:
+                    result_data = result.json()
+                    return result_data.get("messageId") if isinstance(result_data,dict) else None
+                except ValueError:
+                    return None
         except requests.RequestException:
             raise OSError("Email delivery failed") from None
         return
@@ -269,6 +278,9 @@ def dispatch_mail(mail):
     message["Subject"] = mail["subject"]
     message["Message-ID"] = "<" + sha256(mail["id"].encode()).hexdigest() + "@smarthire>"
     message.set_content(mail["body"])
+    rich = account_mail.render(mail)
+    if rich:
+        message.add_alternative(rich,subtype="html")
     hostname = os.environ["SMTP_HOST"]
     implicit_tls = os.getenv("SMTP_TLS_MODE", "starttls") == "implicit"
     context = ssl.create_default_context()
@@ -350,6 +362,8 @@ def main():
             if smtp_enabled or otp_enabled:
                 work_found = signup.mail_one(conn, dispatch_mail)
                 work_found = mail_one(conn) or work_found
+                if otp_enabled and not work_found:
+                    work_found = account_mail.check_one(conn)
             work_found = screen_one(conn) or work_found
             work_found = review_one(conn) or work_found
             work_found = answer_one(conn) or work_found

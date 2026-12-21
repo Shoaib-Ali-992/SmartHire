@@ -5,6 +5,7 @@ from functools import wraps
 from hashlib import sha256
 import account_access as access
 import signup
+import account_mail
 import io
 import json
 import os
@@ -276,7 +277,7 @@ def create_app(overrides=None):
             g.user = (
                 db()
                 .execute(
-                    """SELECT u.id,u.name,u.email,u.role,u.auth_version,u.verified
+                    """SELECT u.id,u.name,u.email,u.role,u.auth_version,u.verified,u.created
                    FROM users u JOIN login_sessions s ON s.user_id=u.id
                    WHERE u.id=? AND s.digest=? AND s.expires>? AND u.auth_version=?""",
                     (identity, session_digest(), int(time.time()), session.get("version")),
@@ -447,6 +448,12 @@ def create_app(overrides=None):
             raise ApiError("Please wait one minute between code requests for this email.",429) from error
         limit("signup-email", access.canonical(email), 4, 3600)
 
+    @app.get("/api/register/status")
+    def registration_status():
+        require_signed_out()
+        pending = signup.status(db(), session.get("signup"))
+        return jsonify(pendingSignup=pending)
+
     @app.post("/api/register/resend")
     def resend_signup():
         require_signed_out()
@@ -475,7 +482,7 @@ def create_app(overrides=None):
         supplied = required_string(json_body(), "code", 6)
         if not re.fullmatch(r"[0-9]{6}", supplied):
             raise ApiError("Enter a six-digit code.")
-        user = signup.complete(db(), session.get("signup"), supplied, app.secret_key, now(), ApiError)
+        user = signup.complete(db(), session.get("signup"), supplied, app.secret_key, now(), ApiError, queue_email)
         if not user:
             raise ApiError(signup.INVALID)
         return jsonify(log_in(user)),201
@@ -621,6 +628,7 @@ def create_app(overrides=None):
                     db().execute(f"DELETE FROM {table} WHERE user_id=?", (uid,))
                 db().execute("DELETE FROM outbox WHERE user_id=? AND sent_at IS NULL AND substr(id,1,8)='recover:'",(uid,))
                 db().execute("DELETE FROM login_sessions WHERE user_id=? OR digest=?", (uid, session_digest()))
+                account_mail.password_changed(queue_email, db(), uid, str(uuid4()))
         if not uid:
             raise ApiError("The code is invalid or expired. Request a new code after five attempts.")
         session.clear()

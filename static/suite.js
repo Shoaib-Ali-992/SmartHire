@@ -1103,6 +1103,16 @@ function rewardBoost(config){
     <small>Redeem at your daily limit for an extra call on this key. Provider charges apply. Maximum 200 calls a day.</small></div>`;
 }
 
+toolHandlers['sign-out-others']=async(_,btn)=>{
+  if(!confirm(accountText('Sign out of SmartHire on all other browsers? Their session API keys will also be removed.','تمام دوسرے براؤزرز سے سائن آؤٹ کریں؟ ان سیشنز کی API کلیدیں بھی ہٹ جائیں گی۔')))return;
+  btn.disabled=true;
+  try{
+    await post('/account/sign-out-others',{confirm:true});
+    await refreshWorkspace();
+    render();
+    notify(accountText('Other browsers signed out.','دوسرے براؤزرز سے سائن آؤٹ کر دیا گیا۔'));
+  }finally{btn.disabled=false;}
+};
 function settingsPage() {
   const h = state.hub,
     p = h.profile,
@@ -1112,7 +1122,14 @@ function settingsPage() {
     'Account security',
     demo
       ? '<p>Sign in with your own account to manage two-factor authentication and deletion.</p>'
-      : `<p>${e(sessionInfo.user.email)} · Two-factor authentication ${p.twoFactor ? 'enabled' : 'off'}</p>` +
+      : `<div class="security-summary">
+          <bdi dir="ltr" translate="no">${e(sessionInfo.user.email)}</bdi>
+          ${h.referral?.confirmed?`<span class="verified-badge">${icon('patch-check-fill')} ${accountText('Email verified','ای میل تصدیق شدہ')}</span>`:
+            role!=='admin'?`<span>${accountText('Email not yet verified','ای میل تصدیق باقی ہے')}</span>`:''}
+          ${p.created?`<small>${accountText('Member since','شمولیت')} ${dateLabel(p.created)}</small>`:''}
+          ${p.sessions?`<small>${accountText('Active browser sessions','فعال براؤزر سیشن')} · ${p.sessions}</small>`:''}
+          ${p.sessions>1?tool(accountText('Sign out other browsers','باقی براؤزرز سے سائن آؤٹ کریں'),'sign-out-others','box-arrow-right','btn secondary'):''}
+          <div>${accountText('Two-factor authentication','دو مرحلوں کی تصدیق')} · ${p.twoFactor?accountText('Enabled','فعال'):accountText('Off','بند')}</div></div>` +
           tool(
             p.twoFactor ? 'Disable two-factor authentication' : 'Set up two-factor authentication',
             'security',

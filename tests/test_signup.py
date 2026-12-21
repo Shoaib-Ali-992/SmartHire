@@ -160,3 +160,87 @@ class Signup(unittest.TestCase):
             self.assertEqual(row["sent"],0)
             self.assertEqual(self.inbox(),signup.code(self.seed,row["challenge"]))
 
+
+    def test_welcome_is_atomic_role_specific_and_queued_once(self):
+        for role in ("applicant","recruiter"):
+            self.client = self.f.app.test_client()
+            address = role+"-mail@example.test"
+            self.start(address,role)
+            pin = self.inbox()
+            wrong = "111111" if pin!="111111" else "222222"
+            self.assertEqual(self.send("/verify",code=wrong).status_code,400)
+            def count():
+                return self.db.execute("""SELECT count(*) AS n FROM outbox o JOIN users u ON o.user_id=u.id
+                    WHERE substr(o.id,1,8)='welcome:' AND u.email=?""",(address,)).fetchone()["n"]
+            self.assertEqual(count(),0)
+            self.assertEqual(self.send("/verify",code=pin).status_code,201)
+            self.assertEqual(self.send("/verify",code=pin).status_code,409)
+            self.assertEqual(count(),1)
+            with patch.dict(os.environ, BREVO_API_KEY="synthetic",SMTP_FROM="mail@example.test",
+                            SH_PUBLIC_URL="https://smart.example.test"),patch("requests.Session.post") as post:
+                post.return_value.status_code=201
+                self.assertTrue(worker.mail_one(self.db))
+                payload = post.call_args.kwargs["json"]
+                self.assertIn(role,payload["textContent"])
+                self.assertIn("https://smart.example.test/signin",payload["htmlContent"])
+                self.assertEqual(payload["to"],[{"email":address}])
+                self.assertNotIn(pin,payload["htmlContent"])
+                self.assertFalse(worker.mail_one(self.db))
+
+    def test_brevo_receipt_is_private_and_bound_to_current_code(self):
+        import account_mail
+        self.start()
+        def status(client):
+            return client.get("/api/register/status").json["pendingSignup"]
+        self.assertIsNone(status(self.f.app.test_client()))
+        self.assertEqual(status(self.client)["delivery"],"queued")
+        with patch.dict(os.environ,SH_RECOVERY_SEED=self.seed,BREVO_API_KEY="synthetic"), \
+                patch("requests.Session.get") as get:
+            self.assertTrue(signup.mail_one(self.db,lambda mail:"<test-id>"))
+            self.assertEqual(status(self.client)["delivery"],"accepted")
+            get.return_value.status_code=200
+            for event_id,expected in (("<other>","accepted"),("<test-id>","delivered")):
+                get.return_value.json.return_value={"events":[dict(messageId=event_id,event="delivered")]}
+                self.db.execute("UPDATE signup_receipts SET due=0")
+                self.assertTrue(account_mail.check_one(self.db))
+                self.assertEqual(status(self.client)["delivery"],expected)
+                self.assertNotIn("<test-id>",str(status(self.client)))
+            self.assertFalse(account_mail.check_one(self.db))
+            self.db.execute("DELETE FROM rate_limits")
+            self.db.execute("UPDATE pending_signups SET issued=issued-61")
+            self.assertEqual(self.send("/resend").status_code,202)
+            self.assertEqual(status(self.client)["delivery"],"queued")
+            self.assertTrue(signup.mail_one(self.db,lambda mail:"<new>"))
+            self.db.execute("UPDATE signup_receipts SET due=0")
+            get.return_value.json.return_value={"events":[dict(messageId="<new>",event="hardBounce")]}
+            self.assertTrue(account_mail.check_one(self.db))
+            self.assertEqual(status(self.client)["delivery"],"failed")
+            self.assertEqual(self.send("/cancel").status_code,200)
+            self.assertIsNone(self.db.execute("SELECT * FROM signup_receipts").fetchone())
+
+    def test_reset_sends_security_notice_without_credentials(self):
+        email="applicant@example.test"
+        self.f.mutate(self.client,"/api/password/request",body=dict(email=email))
+        with patch.dict(os.environ,SH_RECOVERY_SEED=self.seed),patch("worker.dispatch_mail") as dispatch:
+            self.assertTrue(worker.mail_one(self.db))
+            pin = re.search(r"[0-9]{6}",dispatch.call_args.args[0]["body"]).group()
+            result = self.f.mutate(self.client,"/api/password/reset",body=dict(email=email,code=pin,password=PASSWORD))
+            self.assertEqual(result.status_code,200)
+            self.assertTrue(worker.mail_one(self.db))
+            message=dispatch.call_args.args[0]
+            self.assertTrue(message["id"].startswith("changed:"))
+            self.assertNotIn(pin,message["body"])
+            self.assertNotIn(PASSWORD,message["body"])
+
+
+    def test_close_other_sessions_preserves_current_and_other_accounts(self):
+        second = self.f.app.test_client()
+        url = "/api/account/sign-out-others"
+        payload = dict(email="applicant@example.test", password="example passphrase")
+        self.assertEqual(self.f.mutate(second,"/api/login",body=payload).status_code,200)
+        self.assertEqual(self.f.applicant.get("/api/hub").json["profile"]["sessions"],2)
+        self.assertEqual(self.f.mutate(self.f.applicant,url,body={}).status_code,400)
+        self.assertEqual(self.f.mutate(self.f.applicant,url,body=dict(confirm=True)).status_code,200)
+        self.assertEqual(second.get("/api/hub").status_code,401)
+        self.assertEqual(self.f.recruiter.get("/api/hub").status_code,200)
+        self.assertEqual(self.f.applicant.get("/api/hub").json["profile"]["sessions"],1)

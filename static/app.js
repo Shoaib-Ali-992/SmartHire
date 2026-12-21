@@ -80,7 +80,14 @@ document.addEventListener('click', async event=>{
         if(!btn.isConnected)return;
         if(updated.recoveryEnabled){
           sessionInfo.recoveryEnabled=true;
-          if(btn.closest("#auth-form"))return renderAuth();
+          if(btn.closest("#auth-form")){
+            status.remove();
+            btn.id='send-signup';
+            btn.className='btn primary';
+            btn.textContent=accountText('Send verification code','تصدیقی کوڈ بھیجیں');
+            btn.type='submit';
+            return;
+          }
           return showRecovery('request');
         }
         if(!probe.pending)break;
@@ -123,7 +130,9 @@ async function submitRecovery(form) {
       sessionChannel?.postMessage('changed');
       signUp = false;
       renderAuth();
-      notify('Password updated. Sign in with your new password.');
+      document.getElementById('auth-email').value=values.email;
+      document.getElementById('auth-password').focus();
+      notify(accountText('Password updated. Sign in with your new password.','پاس ورڈ تبدیل ہو گیا ہے۔ نئے پاس ورڈ سے لاگ اِن کریں۔'));
     } else {
       await post('/password/request',{email:values.email});
       resendAfter=Date.now()+60000;
@@ -228,20 +237,22 @@ function showSignupCode(pending, resent=false) {
   const title=t('Verify your email','اپنی ای میل کی تصدیق کریں');
   document.title=title+' | SmartHire';
   const accountType=pending.role==='recruiter'?t('Recruiter','ریکروٹر'):t('Applicant','درخواست گزار');
-  app.innerHTML=`<main id="main" class="recovery-page">
+  app.innerHTML=`<main id="main" class="recovery-page join-page">
     <div class="auth-container">
       <a class="brand" href="/"><img src="/static/assets/favicon.png" alt="">SmartHire</a>
       <section class="auth-card">
-        <span class="recovery-symbol">${icon('envelope-check')}</span>
-        <h2>${title}</h2>
+        ${signupSteps(2)}
+        <h1 class="join-title">${title}</h1>
         <p>${accountType} · <bdi class="signup-address" dir="ltr" translate="no">${e(pending.email)}</bdi></p>
         <form id="signup-code">
-          <p id="signup-hint" role="status">${resent?t('New code requested. Only the latest code works.','نیا کوڈ طلب کر لیا گیا ہے۔ صرف تازہ ترین کوڈ استعمال کریں۔'):t('Check your inbox or spam folder. Enter the six-digit code here within 10 minutes.','ان باکس یا اسپیم فولڈر چیک کریں۔ چھ ہندسوں کا کوڈ ۱۰ منٹ میں یہاں درج کریں۔')}</p>
+          <p id="delivery-status" role="status"></p>
+          <p id="signup-hint">${resent?t('Use only the newest six-digit code.','صرف تازہ ترین چھ ہندسوں کا کوڈ استعمال کریں۔'):t('Enter the six-digit code in this browser.','چھ ہندسوں کا کوڈ اسی براؤزر میں درج کریں۔')}</p>
           <div class="auth-label"><label for="signup-pin">${t('Email code','ای میل کوڈ')}</label>
             <button type="button" class="text-button" id="signup-resend"></button></div>
           <input class="pin-input" id="signup-pin" name="code" type="text" inputmode="numeric" required
-            aria-describedby="signup-hint" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" dir="ltr" placeholder="000000">
-          <p class="form-error" role="alert" hidden></p>
+            aria-describedby="signup-hint signup-time signup-error" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" dir="ltr" placeholder="000000">
+          <div class="code-time">${icon('clock')} <span>${t('Time left','باقی وقت')}</span> <bdi dir="ltr" id="signup-time" role="timer"></bdi></div>
+          <p class="form-error" id="signup-error" role="alert" hidden></p>
           <button type="submit" class="btn primary">${t('Verify & create account','تصدیق کر کے اکاؤنٹ بنائیں')} ${icon('arrow-right')}</button>
           <button type="button" id="signup-edit" class="text-button">${t('Edit sign-up details','تفصیلات تبدیل کریں')}</button>
           <button type="button" id="signup-back" class="text-button">${t('Back to sign in','لاگ اِن پر واپس جائیں')}</button>
@@ -253,11 +264,14 @@ function showSignupCode(pending, resent=false) {
   const resend=form.querySelector('#signup-resend'), submit=form.querySelector('[type=submit]');
   const start=Date.now();
   let busy=false, locked=pending.locked;
+  trackSignup(form,pending);
   function tick(){
     if(!form.isConnected){clearInterval(timer);return;}
     const elapsed=Math.floor((Date.now()-start)/1000);
     const seconds=Math.max(0,pending.resendIn-elapsed);
-    const expired=elapsed>=pending.expiresIn;
+    const remaining=Math.max(0,pending.expiresIn-elapsed);
+    form.querySelector('#signup-time').textContent=`${Math.floor(remaining/60)}:${String(remaining%60).padStart(2,'0')}`;
+    const expired=remaining===0;
     resend.disabled=busy||seconds>0||expired;
     resend.textContent=seconds?t(`Resend in ${seconds}s`,`${seconds} سیکنڈ بعد`):t('Resend code','دوبارہ بھیجیں');
     submit.disabled=input.disabled=busy||locked||expired;
@@ -271,6 +285,9 @@ function showSignupCode(pending, resent=false) {
     if(busy)return;
     busy=true;
     const code=input.value;
+    const original=submit.textContent;
+    form.setAttribute('aria-busy','true');
+    submit.textContent=action==='verify'?t('Verifying…','تصدیق ہو رہی ہے…'):t('Please wait…','انتظار کریں…');
     formError(form,'');
     form.querySelectorAll('button').forEach(b=>b.disabled=true);
     try {
@@ -278,7 +295,8 @@ function showSignupCode(pending, resent=false) {
       if(action==='verify'){
         sessionInfo=await post('/register/verify',{code});
         sessionChannel?.postMessage('changed');
-        return await startWorkspace();
+        if(new URLSearchParams(location.search).has('connect'))return await startWorkspace();
+        return signupSuccess();
       }
       sessionInfo=await post('/register/cancel');
       signUp=action==='edit';
@@ -294,11 +312,19 @@ function showSignupCode(pending, resent=false) {
       if(action==='verify' && err.code===400){
         const updated=await api('/session').catch(()=>null);
         locked=!!updated?.pendingSignup?.locked;
+        input.setAttribute('aria-invalid','true');
         input.select();
+        if(updated?.pendingSignup){
+          const count=updated.pendingSignup.remaining;
+          formError(form,t(`Incorrect code. Attempts left ${count}.`,`غلط کوڈ۔ باقی کوششیں ${count}۔`));
+          return;
+        }
       }
       formError(form,urdu && err.code===400?'کوڈ غلط ہے یا اس کی مدت ختم ہو چکی ہے۔ تازہ ترین کوڈ استعمال کریں۔':err.message);
     } finally {
       busy=false;
+      form.removeAttribute("aria-busy");
+      submit.textContent=original;
       form.querySelectorAll('button').forEach(b=>b.disabled=false);
       tick();
     }
@@ -343,6 +369,7 @@ function renderAuth(error = '') {
     <section class="auth-access">
       <div class="auth-container">
         <div class="auth-card">
+          ${signUp && sessionInfo.signupOtp?signupSteps(1):''}
           <h2>${signUp ? 'Create your account' : 'Sign in to SmartHire'}</h2>
           <p>${signUp ? (sessionInfo.recruiterSignup ? 'Choose the workspace you’ll use with this email.' : 'Register as an applicant to start applying for jobs.') : 'Your account opens your workspace automatically.'}</p>
           <form id="auth-form">
@@ -350,7 +377,7 @@ function renderAuth(error = '') {
             ${signUp ? '<label class="field">Full name<input name="name" autocomplete="name" required maxlength="100"></label>' : ''}
             ${emailInput()}
             ${passwordInput('Password','password',!signUp)}
-            ${signUp?`<small>Use at least 12 characters.</small>
+            ${signUp?`<small id="password-hint">Use at least 12 characters.</small>
               <label class="field" id="invite-field">Referral code (optional)
               <input type="text" name="invite" value="${e(promoCode)}" dir="ltr" spellcheck="false" maxlength="180" autocomplete="off" placeholder="SH-…"></label>`:''}
             <p class="form-error" role="alert" ${error ? '' : 'hidden'}>${escapeHtml(error)}</p>
@@ -367,12 +394,27 @@ function renderAuth(error = '') {
       </div>
     </section>
   </main>`;
+  if(signUp){
+    const input=document.getElementById('auth-password');
+    const hint=document.getElementById('password-hint');
+    input.setAttribute('aria-describedby','password-hint');
+    input.addEventListener('input',()=>{
+      const length=Array.from(input.value).length;
+      hint.dataset.valid=String(length>=12);
+      hint.textContent=length>=12?accountText('Minimum length met','مطلوبہ لمبائی پوری ہے'):
+        accountText(`At least 12 characters · ${12-length} more needed`,`کم از کم ۱۲ حروف · مزید ${12-length} درکار ہیں`);
+    });
+  }
 }
 
 async function submitAuth(form) {
   if(form.querySelector(".mail-off"))return;
   const submit = form.querySelector('[type="submit"]');
+  if(submit.disabled)return;
+  const prior=submit.innerHTML;
   submit.disabled = true;
+  form.setAttribute('aria-busy','true');
+  submit.textContent=signUp && sessionInfo.signupOtp?accountText('Requesting code…','کوڈ کی درخواست ہو رہی ہے…'):accountText('Please wait…','انتظار کریں…');
   formError(form, '');
   try {
     const logged = await api(signUp ? '/register' : '/login', {
@@ -397,8 +439,25 @@ async function submitAuth(form) {
       if (current) sessionInfo = current;
     }
     formError(form, error.message);
+    if(signUp && error.code===409){
+      const link=document.createElement('button');
+      link.type='button';
+      link.className='text-button';
+      link.textContent=accountText('Sign in with this email','اسی ای میل سے لاگ اِن کریں');
+      link.onclick=()=>{
+        const email=form.elements.email.value;
+        signUp=false;
+        renderAuth();
+        const login=document.getElementById('auth-form');
+        login.elements.email.value=email;
+        login.elements.password.focus();
+      };
+      form.querySelector('.form-error').append(' ',link);
+    }
   } finally {
     submit.disabled = false;
+    submit.innerHTML=prior;
+    form.removeAttribute('aria-busy');
   }
 }
 
@@ -743,14 +802,20 @@ function overview() {
   </select>`;
   return `
     ${pageHeading('Hiring overview', 'Track open roles, review candidates, and prepare for interviews.', button('Post a job', 'new-job', 'plus-lg', 'primary'))}
+    ${starterGuide()}
     <section class="hero">
       <div class="hero-copy">
-        <span class="hero-label">${icon('lightning-charge')} Application review</span>
+        ${!candidates.length && !demo?`
+        <span class="hero-label">${icon('briefcase')} ${accountText('Hiring workspace','بھرتی کا ڈیش بورڈ')}</span>
+        <h2>${open?accountText('Waiting for applications','درخواستوں کا انتظار ہے'):accountText('Start hiring','بھرتی شروع کریں')}</h2>
+        <p>${open?accountText('Your open roles are listed. New applications will appear here for review.','آپ کی آسامیاں شائع ہو گئی ہیں۔ نئی درخواستیں جائزے کے لیے یہاں نظر آئیں گی۔'):accountText('Add the role, skills and closing date so applicants know what to expect.','عہدہ، ضروری مہارتیں اور آخری تاریخ شامل کریں۔')}</p>
+        <div class="hero-actions"><a class="btn" href="#jobs">${icon('briefcase')} ${accountText('Manage job postings','ملازمتوں کے اشتہارات دیکھیں')}</a></div>
+        `:`<span class="hero-label">${icon('lightning-charge')} Application review</span>
         <h2>${pending ? `${pending} <span>${pending === 1 ? 'application to review' : 'applications to review'}</span>` : 'You’re all caught up'}</h2>
         <p>Review match details and decide who moves to the next stage.</p>
         <div class="hero-actions">
           <a class="btn" href="#candidates" data-action="${pending ? 'review-queue' : 'pipeline-filter'}">${pending ? 'Review candidates' : 'View all candidates'} ${icon('arrow-right')}</a>
-        </div>
+        </div>`}
       </div>
       <div class="hero-art" aria-hidden="true">
         <div class="orbit"></div><div class="orbit two"></div><div class="orbit three"></div>

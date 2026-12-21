@@ -53,11 +53,30 @@ def run(page,base,f):
         page.fill("#signup-pin",str((int(pin)+1)%1000000).zfill(6))
         page.click("#signup-code [type=submit]")
         page.wait_for_selector("#signup-code .form-error:visible")
+        assert "4" in page.inner_text("#signup-error")
         page.fill("#signup-pin",pin)
         with page.expect_response(lambda r:r.url.endswith("/register/verify")) as reply:
             page.click("#signup-code [type=submit]")
         assert reply.value.status==201 and reply.value.json()["user"]["role"]==role
-        page.wait_for_selector("#signup-code",state="detached")
+        page.wait_for_selector("#ready-title")
+        assert page.locator(".ready-account").inner_text().find("@example.test")>=0
+        for width in (320,375,1024,1400):
+            page.set_viewport_size({"width":width,"height":860})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"),(role,"ready",width)
+            if os.getenv("ACCESS_IMAGES") and width==375:
+                page.screenshot(path=os.environ["ACCESS_IMAGES"]+"/"+role+"-ready.png",full_page=True)
+        page.click("#join-next")
+        page.wait_for_selector(".mobile-nav",state="attached")
+        assert page.url.endswith("#settings" if i else "#resume"),page.url
+        page.goto(base+"/#settings")
+        page.wait_for_selector(".verified-badge")
+        page.goto(base+("/#overview" if i else "/#home"))
+        page.wait_for_selector(".start-guide")
+        for width in (320,390,1280):
+            page.set_viewport_size({"width":width,"height":860})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"),(role,"dashboard",width)
+            if os.getenv("ACCESS_IMAGES") and width==390:
+                page.screenshot(path=os.environ["ACCESS_IMAGES"]+"/"+role+"-home.png")
         assert f.recruiter.get("/api/hub").json["referral"]["balance"]==(i+1)*5
     assert not errors,errors
 
