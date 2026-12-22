@@ -1,5 +1,9 @@
 # SmartHire release and operations
 
+## SmartHire 2 deployment
+
+Read [migration and rollback](MIGRATION.md) first. The container builds Next.js and starts FastAPI. Railway must point to a separately provisioned PostgreSQL database via `SH_DATABASE` or `DATABASE_URL`. The existing /data volume alone cannot supply this database. Connecting a fresh database without importing the previous snapshot will display an empty workspace.
+
 ## Account access and referral credits
 
 Registration is open to applicants and recruiters. A referral cannot grant a job, team membership or admin access. An old `SH_RECRUITER_INVITE` remains acceptable without a reward. A missing code is valid. Invalid codes can be corrected or removed.
@@ -41,7 +45,7 @@ The writing rubric allocates 25 points each for impact and experience, 20 for re
 ## Deployment checks
 
 1. Record the source revision and previous deployment ID. Use a staging database for rehearsals. Take a consistent database snapshot and preserve the original encryption key separately before a migration. New tables are created on startup. Never initialize a test suite against customer data.
-2. Run `python -m unittest discover -s tests -v` and `python verify_https.py`. With Playwright and Chromium installed, run `PYTHONPATH=. python tests/workspace_browser.py` and `python tests/feedback_browser.py`. Browser tests use fictional files and simulated providers.
+2. Build `web` and follow the disposable database instructions in MIGRATION.md. Run `PYTHONPATH=.:tests python -m unittest discover -s tests -v` and `python verify_https.py`. With Playwright and Chromium installed, run `PYTHONPATH=. python tests/workspace_browser.py` and `python tests/feedback_browser.py`. Browser tests use fictional files and simulated providers.
 3. On Railway, run **one replica** with a persistent volume at `/data` and four independent URL-safe 32-byte secrets (`SH_SECRET_KEY`, `SH_FILE_KEY`, `SH_SETUP_CODE`, `SH_RECRUITER_INVITE`). A volume can cause brief downtime during deployments. The restricted launcher sets seven-day original file expiry, disables automatic model calls on job submissions and permits encrypted personal connections unless `SH_PERSONAL_AI=0`. Original file expiry does not guarantee erasure of extracted text or all account records.
 4. Check `/healthz` for the web service and `/readyz` for database access and a worker heartbeat less than 180 seconds old. Alert on sustained HTTP 503, disk pressure, queue growth, failed backups and delivery errors. Inspect the administrator's operations panel. Keep payloads and keys out of logs.
 5. Smoke-test a fictional upload, review, export, role isolation and deletion. Verify deprecated remote routes return HTTP 404. If checks fail, return to the recorded image, retain the same volume and secrets, and repeat checks. Only restore a snapshot after assessing writes since the snapshot.

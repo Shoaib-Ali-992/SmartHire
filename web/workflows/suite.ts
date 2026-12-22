@@ -164,15 +164,6 @@ function jobExtras(job, applicant) {
   return `<div class="sh-company">${co ? `<button class="text-button" type="button" data-tool="company" data-key="${e(job.id)}">${co.logo ? `<img alt="" src="${e(co.logo)}">` : ''}${e(co.company)} ${co.approved ? icon('patch-check-fill') : ''}</button>` : ''}
     ${tool(saved ? 'Saved' : 'Save', 'save-job', saved ? 'bookmark-fill' : 'bookmark', 'text-button', job.id)}${tool('Report', 'report-job', 'flag', 'text-button', job.id)}</div>`;
 }
-function savedPage() {
-  const jobs = state.jobs.filter((j) => j.open && state.hub.saved.includes(j.id));
-  return (
-    intro('Saved jobs', 'Open roles you bookmarked for later.', textLink('Browse jobs', 'browse')) +
-    (jobs.length
-      ? `<div class="sh-jobs">${jobs.map((j) => jobCard(j, true)).join('')}</div>`
-      : empty('No saved openings', 'Use Save on a job to keep it here.', 'bookmark'))
-  );
-}
 function versionComparison(rating, title) {
   const previous = state.hub.previous;
   if (!previous) return '';
@@ -1367,7 +1358,7 @@ const suitePages = {
   builder: builderPage,
   career: careerPage,
   mock: mockPage,
-  saved: savedPage,
+  saved: () => '',
   settings: settingsPage,
   compare: comparePage,
   team: teamPage,
@@ -1517,6 +1508,28 @@ toolHandlers.preview = async (_, btn) => {
 
 // Locale entries apply to interface text only. User documents and employer content retain their original language.
 const translations = {
+  'Welcome back': 'دوبارہ خوش آمدید',
+  'Choose the workspace you’ll use with this email.': 'اس ای میل کے لیے اپنے اکاؤنٹ کی قسم منتخب کریں۔',
+  'Sign in to your SmartHire workspace.': 'اپنا اسمارٹ ہائر اکاؤنٹ کھولیں۔',
+  'Secure access': 'محفوظ رسائی',
+  'From resume': 'ریزیومے سے',
+  'to interview.': 'انٹرویو تک',
+  'Find your next role or your next teammate. Review the evidence and prepare for the conversation.': 'اگلی ملازمت یا اپنی ٹیم کے لیے نئے ساتھی تلاش کریں۔ تجربے کی مثالوں کا جائزہ لیں اور انٹرویو کی تیاری کریں۔',
+  'Waiting for applications': 'درخواستوں کا انتظار ہے',
+  'Start hiring': 'بھرتی شروع کریں',
+  'Hiring workspace': 'بھرتی کا ڈیش بورڈ',
+  'Manage job postings': 'ملازمتوں کے اشتہارات دیکھیں',
+  'Your open roles are listed. New applications will appear here for review.': 'آپ کی آسامیاں شائع ہو گئی ہیں۔ نئی درخواستیں جائزے کے لیے یہاں نظر آئیں گی۔',
+  'Add the role, skills and closing date so applicants know what to expect.': 'عہدہ، ضروری مہارتیں اور آخری تاریخ شامل کریں۔',
+  'Check the resume evidence and decide who moves to the next stage.': 'ریزیومے کے شواہد کی بنیاد پر خود اگلے مرحلے کا فیصلہ کریں۔',
+  'Identify evidence gaps and practice interview questions before you apply.': 'درخواست دینے سے پہلے ریزیومے کی کمیاں تلاش کریں اور انٹرویو کے سوالات کی مشق کریں۔',
+  'Received': 'موصول ہو گئی',
+  'Choose an open role and submit your resume to get started.': 'کسی دستیاب آسامی کا انتخاب کر کے اپنا ریزیومے جمع کریں۔',
+  'Ready for review': 'جائزے کے لیے تیار',
+  'Readable files awaiting review': 'جائزے کی منتظر قابل مطالعہ فائلیں',
+  'Open roles you bookmarked for later.': 'آپ کی محفوظ کردہ دستیاب آسامیاں۔',
+  'Create, close, and manage active or archived postings.': 'ملازمتوں کے اشتہارات شائع کریں، بند کریں اور پرانے اشتہارات دیکھیں۔',
+  'Most common skills in reviewed files': 'جائزہ شدہ فائلوں میں عام مہارتیں',
   'Forgot password?':'پاس ورڈ بھول گئے؟','Email code':'ای میل کوڈ','Send email code':'ای میل پر کوڈ بھیجیں',
   'Referral code (optional)':'ریفرل کوڈ (اختیاری)','Confirm password':'پاس ورڈ دوبارہ لکھیں',
   'Change email address':'ای میل پتہ بدلیں','Invite & earn':'دعوت دیں اور کریڈٹ پائیں','Copy code':'کوڈ کاپی کریں',

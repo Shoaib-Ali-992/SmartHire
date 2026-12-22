@@ -201,7 +201,7 @@ SCHEMA += SQL + ACCESS_SCHEMA
 def connect(path):
     if postgres(path):
         return Postgres(path)
-    conn = sqlite3.connect(path, timeout=8, isolation_level=None)
+    conn = sqlite3.connect(path, timeout=8, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn

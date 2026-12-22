@@ -1,6 +1,14 @@
+FROM node:24-bookworm-slim AS frontend
+ENV NEXT_TELEMETRY_DISABLED=1
+WORKDIR /web
+COPY web/package*.json ./
+RUN npm ci --no-fund --no-audit
+COPY web/ ./
+RUN npm run build
+
 FROM python:3.12-slim-bookworm
 
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 SH_DATABASE=/data/smarthire.sqlite3
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends poppler-utils postgresql-client \
@@ -12,6 +20,7 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . ./
+COPY --from=frontend /web/out ./web/out
 RUN python prepare_model.py && chmod -R a+rX /app
 USER smarthire
 EXPOSE 3000

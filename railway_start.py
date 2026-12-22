@@ -69,6 +69,9 @@ def configured(env):
         raise SystemExit("Generate the Railway HTTPS domain before deploying.")
     if env.get("RAILWAY_VOLUME_MOUNT_PATH") != "/data":
         raise SystemExit("Attach a persistent Railway volume at /data before deploying.")
+    database=env.get("SH_DATABASE") or env.get("DATABASE_URL","")
+    if not database.startswith(("postgresql://","postgres://")):
+        raise SystemExit("Connect PostgreSQL through SH_DATABASE before switching to SmartHire 2.")
     names = ("SH_SECRET_KEY", "SH_FILE_KEY", "SH_SETUP_CODE", "SH_RECRUITER_INVITE")
     if not env.get("SH_RECRUITER_INVITE"):
         names = names[:-1]
@@ -105,7 +108,7 @@ def configured(env):
     return {
         **optional,
         **keys,
-        "SH_DATABASE": "/data/smarthire/smarthire.sqlite3",
+        "SH_DATABASE": database,
         "SH_DEPLOYMENT": "railway",
         "SH_TRUSTED_HOSTS": domain + ",healthcheck.railway.app,127.0.0.1,localhost",
         "SH_PUBLIC_URL": "https://" + domain,

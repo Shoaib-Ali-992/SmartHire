@@ -5,7 +5,7 @@ import threading
 from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright
-from werkzeug.serving import make_server
+from api_test import make_server
 
 import personal_ai
 import review_jobs

@@ -1,4 +1,5 @@
 """Production registration, isolated mail transport, and referral accounting."""
+from api_test import client_for, cli_for
 import os
 import re
 import unittest
@@ -19,7 +20,7 @@ class Signup(unittest.TestCase):
         self.addCleanup(f.doCleanups)
         f.setUp()
         f.app.config.update(SIGNUP_OTP=True, RECOVERY_MAIL=True)
-        self.client = f.app.test_client()
+        self.client = client_for(f.app)
         self.db = connect(f.dbfile)
         self.addCleanup(self.db.close)
         self.seed = access.recovery_seed(f.app.secret_key)
@@ -43,7 +44,7 @@ class Signup(unittest.TestCase):
 
     def test_both_roles_create_once_and_only_on_verification(self):
         for role,owner in (("applicant",self.f.recruiter),("recruiter",self.f.applicant)):
-            self.client = self.f.app.test_client()
+            self.client = client_for(self.f.app)
             email = role+"-new@example.test"
             r = self.start(email,role,self.wallet(owner)["code"].lower())
             self.assertEqual(r.status_code,202)
@@ -55,7 +56,7 @@ class Signup(unittest.TestCase):
             self.assertEqual(self.wallet(owner)["pending"],1)
             self.assertEqual(self.f.mutate(self.client,"/api/login",body=dict(email=email,password=PASSWORD)).status_code,401)
             otp = self.inbox()
-            self.assertEqual(self.send("/verify", self.f.app.test_client(),code=otp).status_code,400)
+            self.assertEqual(self.send("/verify", client_for(self.f.app),code=otp).status_code,400)
             accepted = self.send("/verify",code=otp,role="admin",email="other@example.test")
             self.assertEqual(accepted.status_code,201)
             self.assertEqual(accepted.json["user"],dict(role=role,email=email,verified=True,name="Test User"))
@@ -96,7 +97,7 @@ class Signup(unittest.TestCase):
         self.assertEqual(self.start(invite="INVALID").status_code,400)
         with patch.object(access,"MONTHLY_MAX",2):
             for email,amount in (("new",5),("new+again",5),("second",10),("third",10)):
-                self.client = self.f.app.test_client()
+                self.client = client_for(self.f.app)
                 self.assertEqual(self.start(email+"@example.test",invite=referral).status_code,202)
                 self.assertEqual(self.send("/verify",code=self.inbox()).status_code,201)
                 self.assertEqual(self.wallet()["balance"],amount)
@@ -163,7 +164,7 @@ class Signup(unittest.TestCase):
 
     def test_welcome_is_atomic_role_specific_and_queued_once(self):
         for role in ("applicant","recruiter"):
-            self.client = self.f.app.test_client()
+            self.client = client_for(self.f.app)
             address = role+"-mail@example.test"
             self.start(address,role)
             pin = self.inbox()
@@ -192,7 +193,7 @@ class Signup(unittest.TestCase):
         self.start()
         def status(client):
             return client.get("/api/register/status").json["pendingSignup"]
-        self.assertIsNone(status(self.f.app.test_client()))
+        self.assertIsNone(status(client_for(self.f.app)))
         self.assertEqual(status(self.client)["delivery"],"queued")
         with patch.dict(os.environ,SH_RECOVERY_SEED=self.seed,BREVO_API_KEY="synthetic"), \
                 patch("requests.Session.get") as get:
@@ -234,7 +235,7 @@ class Signup(unittest.TestCase):
 
 
     def test_close_other_sessions_preserves_current_and_other_accounts(self):
-        second = self.f.app.test_client()
+        second = client_for(self.f.app)
         url = "/api/account/sign-out-others"
         payload = dict(email="applicant@example.test", password="example passphrase")
         self.assertEqual(self.f.mutate(second,"/api/login",body=payload).status_code,200)

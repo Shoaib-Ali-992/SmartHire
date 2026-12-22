@@ -6,7 +6,7 @@ from contextlib import closing
 from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright
-from werkzeug.serving import make_server
+from api_test import make_server
 import personal_ai
 import test_connectors as fixtures
 import review_jobs

@@ -1,4 +1,5 @@
 """End-to-end application contracts for the expanded workspaces."""
+from api_test import client_for, cli_for
 
 import io
 import os
@@ -14,6 +15,7 @@ import pyotp
 
 from db import connect
 from server import create_app
+from pgfixture import isolated
 from worker import review_one, screen_one
 from storage import snapshot
 from screening import reserve_request
@@ -27,7 +29,7 @@ class Suite(TestCase):
         scratch = TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
-        self.path = os.environ.get('SH_INTEGRATION_DATABASE') or self.root / 'suite.db'
+        self.path = isolated(self,os.environ.get('SH_INTEGRATION_DATABASE') or self.root / 'suite.db')
         self.suffix = uuid4().hex[:10]
         self.patch = patch.dict(os.environ, SH_FILE_KEY=Fernet.generate_key().decode(), SH_EXTERNAL_AI='0',SH_API_ONLY_REVIEWS='0')
         self.patch.start()
@@ -77,7 +79,7 @@ class Suite(TestCase):
         return r.json if r.is_json else r.data
 
     def register(self, name, role):
-        c = self.app.test_client()
+        c = client_for(self.app)
         self.send(
             c,
             'register',
@@ -87,8 +89,8 @@ class Suite(TestCase):
         return c
 
     def admin(self):
-        c = self.app.test_client()
-        created = self.app.test_cli_runner().invoke(
+        c = client_for(self.app)
+        created = cli_for(self.app).invoke(
             args=['create-admin', self.email('admin'), '--password', PASSWORD]
         )
         self.assertEqual(created.exit_code, 0, created.output)
@@ -192,7 +194,7 @@ class Suite(TestCase):
         setup = self.send(self.a, 'security/totp', dict(action='start', password=PASSWORD))
         code = pyotp.TOTP(setup['secret']).now()
         self.send(self.a, 'security/totp', dict(action='enable', code=code))
-        c = self.app.test_client()
+        c = client_for(self.app)
         self.assertTrue(
             self.send(c, 'login', dict(email=self.email('student'), password=PASSWORD))['challenge']
         )
@@ -328,7 +330,7 @@ class Suite(TestCase):
     def test_google_identity_stays_in_assigned_role(self):
         from urllib.parse import urlsplit, parse_qs
 
-        client = self.app.test_client()
+        client = client_for(self.app)
         email = self.email('student')
         with closing(connect(self.path)) as db:
             db.execute('UPDATE users SET verified=1 WHERE email=?', (email,))

@@ -71,7 +71,7 @@ def supervise(target="asgi:app", bind="0.0.0.0"):
                 env=web_env,
             )
         )
-        # Keep the OAuth server's secrets out of the worker process.
+        # Keep the web server's secrets out of the worker process.
         worker_env = {
             k: v
             for k, v in os.environ.items()

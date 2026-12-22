@@ -1,5 +1,7 @@
 # SmartHire release audit
 
+For the Next.js and FastAPI branch, start with [build checks and PostgreSQL cutover](MIGRATION.md). Treat prior hosted observations below as historical until verified on the target deployment.
+
 **Release decision** — suitable for a controlled pilot with fictional records. Hold commercial onboarding until the recovery, email, availability, privacy and model-quality checks below have owners and evidence. A green web check alone cannot confirm that a worker, mail service or AI provider is usable.
 
 This review covers the 15 original functional requirements, the current applicant, recruiter and administrator flows, report formatting and release operations. It combines source inspection, synthetic tests and read-only endpoint checks. No real customer resume or paid generation was needed. Provider replies were simulated. Configuration observations belong to the time of testing and must be checked again at launch.

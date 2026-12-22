@@ -1,9 +1,27 @@
 services:
+  database:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: smarthire
+      POSTGRES_DB: smarthire
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a random URL-safe PostgreSQL password}
+    volumes:
+      - smarthire-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U smarthire -d smarthire"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
   web:
     build: .
     env_file: .env
     environment:
+      SH_DATABASE: postgresql://smarthire:${POSTGRES_PASSWORD}@database:5432/smarthire
       SH_FILE_KEY: ${SH_FILE_KEY:?Generate a 32-byte URL-safe base64 file key}
+    depends_on:
+      database:
+        condition: service_healthy
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
@@ -21,6 +39,7 @@ services:
     command: ["python", "worker.py"]
     env_file: .env
     environment:
+      SH_DATABASE: postgresql://smarthire:${POSTGRES_PASSWORD}@database:5432/smarthire
       SH_FILE_KEY: ${SH_FILE_KEY:?Generate a 32-byte URL-safe base64 file key}
     volumes:
       - smarthire-data:/data
@@ -32,3 +51,4 @@ services:
       - no-new-privileges:true
 volumes:
   smarthire-data:
+  smarthire-pg:

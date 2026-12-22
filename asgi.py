@@ -1,5 +1,3 @@
-"""Expose the session-authenticated Flask application over ASGI."""
-from a2wsgi import WSGIMiddleware
-from wsgi import app as flask_app
+from server import create_app
 
-app = WSGIMiddleware(flask_app)
+app = create_app()

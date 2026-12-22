@@ -1,10 +1,12 @@
 """A workspace-funded private review. No key inheritance, automatic provider switching or silent enrollment."""
+from fastapi import Depends
+from uuid import UUID
 import math
 import os
 import re
 from uuid import uuid4
 
-from flask import jsonify, request
+from transport import json_response, request
 from werkzeug.security import check_password_hash
 
 import ai_providers as P
@@ -107,8 +109,7 @@ def setup(app, db, require, limit):
     from server import ApiError, json_body, required_string
 
     @app.post("/api/workspace-provider")
-    @require("admin")
-    def configure_workspace_ai(user):
+    def configure_workspace_ai(user: dict = Depends(require("admin"))):
         if not app.testing and not request.is_secure:
             raise ApiError("Use the HTTPS site.",403)
         c, body = db(), json_body()
@@ -131,7 +132,7 @@ def setup(app, db, require, limit):
                 c.execute("DELETE FROM workspace_provider WHERE id='main'")
                 R.put(c,"hiring.revision","")
                 R.audit(c,user["id"],"Disabled workspace resume reviews")
-                return jsonify(message="Shared key removed. Personal keys are separate.")
+                return json_response(message="Shared key removed. Personal keys are separate.")
             if body.get("acceptCosts") is not True:
                 raise ApiError("Confirm provider processing and potential charges.")
             if action == "test":
@@ -165,7 +166,7 @@ def setup(app, db, require, limit):
                           (revision,p,model,secret,daily,monthly,per_user,*rates))
                 R.put(c,"hiring.revision",revision if body.get("allowHiring") is True else "")
                 R.audit(c,user["id"],"Configured opt-in workspace reviews · "+p)
-                return jsonify(message="Workspace provider saved. Only new, approved requests can use it.")
+                return json_response(message="Workspace provider saved. Only new, approved requests can use it.")
         reply = None
         try:
             with write(c):
@@ -173,7 +174,7 @@ def setup(app, db, require, limit):
                                                    (row["revision"],)).fetchone():
                     raise ApiError("Provider changed. Refresh the page.",409)
             reply = ai.checked_call(ai.generate,row["provider"],row["model"],decrypt(row),ai.TEST_QUESTION)
-            return jsonify(message="The model answered the sample question.")
+            return json_response(message="The model answered the sample question.")
         finally:
             with write(c):
                 finish(c,meter,row,reply)

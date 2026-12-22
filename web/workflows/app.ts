@@ -1,11 +1,11 @@
 function renderVerification(message = '') {
   clearInterval(polling);
-  app.innerHTML = `<main id="main" class="startup-error">
+  views.content(`<main id="main" class="startup-error">
     <h1>Verify your email</h1>
     <p>Open the confirmation link sent to ${escapeHtml(sessionInfo.user.email)} to use your workspace.</p>
     ${message ? `<p role="status">${escapeHtml(message)}</p>` : ''}
     <div class="actions">${tool('Email me a code','email-code')}${button('Resend verification email', 'resend-verification', 'envelope', 'primary')}${button('Sign out', 'sign-out')}</div>
-  </main>`;
+  </main>`);
 }
 
 let promoCode = '';
@@ -27,7 +27,7 @@ function showRecovery(mode, email='', message='') {
   const reset = mode === 'reset';
   const enabled = sessionInfo.recoveryEnabled;
   document.title='Reset your password | SmartHire';
-  app.innerHTML = `<main id="main" class="recovery-page">
+  views.content(`<main id="main" class="recovery-page">
     <div class="auth-container">
       <a class="brand" href="/signin"><img src="/static/assets/favicon.png" alt="">SmartHire</a>
       <section class="auth-card">
@@ -51,7 +51,7 @@ function showRecovery(mode, email='', message='') {
         <a class="text-button recovery-back" href="/signin">${icon('arrow-left')} Back to sign in</a>
       </section>
     </div>
-  </main>`;
+  </main>`);
   document.querySelector(reset?'#email-pin':'#auth-email')?.focus();
   const resend=document.getElementById('send-again');
   if(!resend)return;
@@ -178,27 +178,13 @@ function leaveWorkspace() {
   if (dialog.open) dialog.close();
   document.querySelector('#dialog-body').replaceChildren();
   document.querySelector('#toast').replaceChildren();
-  app.replaceChildren();
+  views.content('');
   history.replaceState(null, '', '/');
   location.reload();
 }
 
-async function api(path, options = {}) {
-  const headers = new Headers(options.headers);
-  if (path !== '/session') headers.set('X-CSRF-Token', sessionInfo.csrf);
-  if (options.body && !(options.body instanceof FormData) && !(options.body instanceof Blob)) {
-    headers.set('Content-Type', 'application/json');
-    options.body = JSON.stringify(options.body);
-  }
-  const response = await fetch('/api' + path, { ...options, headers });
-  const data = await response.json();
-  if (!response.ok) {
-    if (response.status === 401 && sessionInfo.user) leaveWorkspace();
-    const error = new Error(data.error || 'The request could not be completed.');
-    error.code = response.status;
-    throw error;
-  }
-  return data;
+async function api(path: string, options: ApiOptions = {}) {
+  return apiRequest(path,options,sessionInfo,leaveWorkspace);
 }
 
 async function checkCurrentSession() {
@@ -237,7 +223,7 @@ function showSignupCode(pending, resent=false) {
   const title=t('Verify your email','اپنی ای میل کی تصدیق کریں');
   document.title=title+' | SmartHire';
   const accountType=pending.role==='recruiter'?t('Recruiter','ریکروٹر'):t('Applicant','درخواست گزار');
-  app.innerHTML=`<main id="main" class="recovery-page join-page">
+  views.content(`<main id="main" class="recovery-page join-page">
     <div class="auth-container">
       <a class="brand" href="/"><img src="/static/assets/favicon.png" alt="">SmartHire</a>
       <section class="auth-card">
@@ -259,7 +245,7 @@ function showSignupCode(pending, resent=false) {
         </form>
       </section>
     </div>
-  </main>`;
+  </main>`);
   const form=document.getElementById('signup-code'), input=form.elements.code;
   const resend=form.querySelector('#signup-resend'), submit=form.querySelector('[type=submit]');
   const start=Date.now();
@@ -336,64 +322,10 @@ function showSignupCode(pending, resent=false) {
 }
 
 
-function renderAuth(error = '') {
+function renderAuth(error: string = '') {
   clearInterval(polling);
   document.title = (signUp ? 'Create account' : 'Sign in') + ' | SmartHire';
-  const mailOff = signUp && sessionInfo.signupOtp && !sessionInfo.recoveryEnabled;
-  const accountChoice = signUp && sessionInfo.recruiterSignup ? `
-    <fieldset class="account-types">
-      <legend>Account type</legend>
-      <label><input type="radio" name="role" value="applicant" checked><span>${icon('mortarboard')} Applicant</span></label>
-      <label><input type="radio" name="role" value="recruiter"><span>${icon('briefcase')} Recruiter</span></label>
-    </fieldset>
-    ` : '';
-  const samples = !signUp && sessionInfo.demoEnabled ? `
-    <section class="sample-picker" aria-label="Demo workspaces">
-      <h3>Explore with sample data</h3>
-      <div>
-        <a class="btn secondary" href="/demo?role=applicant">${icon('mortarboard')} Applicant demo</a>
-        <a class="btn secondary" href="/demo?role=recruiter">${icon('briefcase')} Recruiter demo</a>
-        <a class="text-button admin-example" href="/demo?role=admin">Administrator demo ${icon("arrow-right")}</a>
-      </div>
-    </section>` : '';
-  app.innerHTML = `<main id="main" tabindex="-1" class="auth-shell">
-    <section class="auth-story">
-      <a class="brand" href="/"><img src="/static/assets/favicon.png" alt="">SmartHire</a>
-      <div class="auth-story-copy">
-        <h1>Find your next role.<br><span>Hire your next teammate.</span></h1>
-        <div class="auth-feature"><span>${icon('mortarboard')}</span><div><strong>Students and applicants</strong><small>Explore jobs, get resume feedback and practice for interviews.</small></div></div>
-        <div class="auth-feature"><span>${icon('briefcase')}</span><div><strong>Recruiters</strong><small>Post jobs, review applications and manage your shortlist.</small></div></div>
-      </div>
-      <span class="auth-orbit" aria-hidden="true"></span>
-    </section>
-    <section class="auth-access">
-      <div class="auth-container">
-        <div class="auth-card">
-          ${signUp && sessionInfo.signupOtp?signupSteps(1):''}
-          <h2>${signUp ? 'Create your account' : 'Sign in to SmartHire'}</h2>
-          <p>${signUp ? (sessionInfo.recruiterSignup ? 'Choose the workspace you’ll use with this email.' : 'Register as an applicant to start applying for jobs.') : 'Your account opens your workspace automatically.'}</p>
-          <form id="auth-form">
-            ${accountChoice}
-            ${signUp ? '<label class="field">Full name<input name="name" autocomplete="name" required maxlength="100"></label>' : ''}
-            ${emailInput()}
-            ${passwordInput('Password','password',!signUp)}
-            ${signUp?`<small id="password-hint">Use at least 12 characters.</small>
-              <label class="field" id="invite-field">Referral code (optional)
-              <input type="text" name="invite" value="${e(promoCode)}" dir="ltr" spellcheck="false" maxlength="180" autocomplete="off" placeholder="SH-…"></label>`:''}
-            <p class="form-error" role="alert" ${error ? '' : 'hidden'}>${escapeHtml(error)}</p>
-            ${mailOff?`<p class="mail-off" role="status">${urdu?'تصدیقی ای میل فی الحال دستیاب نہیں۔ کچھ دیر بعد کوشش کریں۔':'Sign-up email is temporarily unavailable. Please try again later.'}</p>
-              ${sessionInfo.canRetryMail?'<button type="button" id="retry-delivery" class="btn secondary">Check again</button>':''}`:
-              `<button class="btn primary" type="submit">${signUp ? (sessionInfo.signupOtp?(urdu?'تصدیقی کوڈ بھیجیں':'Send verification code'):'Create account') : 'Sign in'} ${icon('arrow-right')}</button>`}
-          </form>
-          <p class="auth-switch">${signUp ? 'Already registered?' : 'New to SmartHire?'} <button type="button" class="text-button" data-action="auth-toggle">${signUp ? 'Sign in' : 'Create an account'}</button></p>
-          ${!signUp && sessionInfo.googleEnabled ? '<a class="btn secondary" href="/auth/google">Sign in with Google</a>' : ''}
-          ${samples}
-          <div class="sh-auth-actions">${preferences()}${tool('Privacy & terms','legal','','text-button')}</div>
-        </div>
-        ${!signUp && sessionInfo.sourceAvailable ? `<a class="text-button auth-source" href="/downloads/SmartHire.zip">${icon('file-earmark-zip')} Download application source</a>` : ''}
-      </div>
-    </section>
-  </main>`;
+  views.auth({signUp,session:sessionInfo,urdu,error,promoCode,steps:signUp&&sessionInfo.signupOtp?signupSteps(1):''});
   if(signUp){
     const input=document.getElementById('auth-password');
     const hint=document.getElementById('password-hint');
@@ -551,7 +483,7 @@ async function bootstrap() {
       if(location.hash==='#otp') otpDialog();
     }
   } catch (error) {
-    app.innerHTML = `<main id="main" class="startup-error"><h1>SmartHire is unavailable</h1><p>${escapeHtml(error.message)}</p><a class="btn primary" href="/">Try again</a></main>`;
+    views.content(`<main id="main" class="startup-error"><h1>SmartHire is unavailable</h1><p>${escapeHtml(error.message)}</p><a class="btn primary" href="/">Try again</a></main>`);
   }
 }
 
@@ -570,7 +502,7 @@ function processingBadge(candidate) {
   return scoreBadge(candidate.score);
 }
 
-const app = document.querySelector('#app');
+
 const dialog = document.querySelector('#dialog');
 const demoKey = () => 'smarthire-demo-v2:' + role;
 const statuses = ['In review', 'Shortlisted', 'On hold', 'Rejected'];
@@ -687,13 +619,13 @@ function currentPage() {
   return currentNav().find(([id]) => id === requested) || currentNav()[0];
 }
 
-function go(page) {
+function go(page: string) {
   if (location.hash === '#' + page) render();
   else location.hash = page;
   window.scrollTo(0, 0);
 }
 
-function render() {
+function render(): void {
   if (!role || leaving || (!demo && (!sessionInfo.user?.verified || role !== sessionInfo.user.role))) return;
   const [page, title] = currentPage();
   if (page === 'home' || page === 'overview') dashboardRenderedAt = Date.now();
@@ -708,62 +640,38 @@ function render() {
   const group = role === 'applicant' ? ({
     application:'applications', builder:'resume', saved:'browse', career:'mock', 'ai-work':'resume',
   }[page] || page) : page;
-  const navItems = pages => pages.map(([id,label,name]) => `
-    <a href="#${id}" class="nav-link ${id === group ? 'active' : ''}" ${id === group ? 'aria-current="page"' : ''}>
-      ${icon(name)}<span>${label}</span>${id === 'candidates' && reviewCount ? `<span class="nav-count">${reviewCount}</span>` : ''}
-    </a>`).join('');
-  const nav = navItems(primary);
   const secondary = role === 'applicant' ? [] : workspacePages().slice(4);
   const sections = role === 'applicant' && page !== 'application' ? {
     browse: [['browse','All jobs'],['saved','Saved jobs']],
     resume: [['resume','My resume'],['builder','Resume builder'],['ai-work','AI workspace']],
     mock: [['mock','Mock interview'],['career','Career plan']],
   }[group] : null;
-  const contextNav = sections ? `<nav class="context-nav" aria-label="Related pages">${sections.map(([id,label]) =>
-    `<a href="#${id}" ${page===id?'aria-current="page"':''}>${label}</a>`).join('')}</nav>` : '';
-  const roleName = role==='admin'?'Administrator':role === 'recruiter' ? 'Recruiter' : 'Applicant';
   const renderedPages = {
-    ...suitePages, home: applicantHome, overview, jobs: () => jobsPage(false), candidates: candidatesPage, interviews, browse: () => jobsPage(true),
-    applications: applicantCards, application: applicantReviewPage, resume: myResumePage,
+    ...suitePages, candidates: candidatesPage, interviews,
+    application: applicantReviewPage, resume: myResumePage,
   };
   document.title = title + ' | SmartHire';
-  app.innerHTML = `
-    <aside class="sidebar">
-      <a class="brand" href="#${currentNav()[0][0]}"><img src="/static/assets/favicon.png" alt="">SmartHire</a>
-      <p class="nav-label">${roleName} workspace</p>
-      <nav class="nav-group" aria-label="Workspace">${role==='applicant' ? navItems(applicantNav.slice(0,1)) : ''}${nav}${navItems(secondary)}</nav>
-      <div class="side-footer">
-        ${role === 'applicant' ? navItems([['settings','Settings','gear']]) : ''}
-        <button type="button" class="role-button" data-action="account">
-          <span class="role-icon">${icon(role === 'recruiter' ? 'briefcase' : 'mortarboard')}</span>
-          <span><strong>${demo ? roleName + ' demo' : escapeHtml(sessionInfo.user.name)}</strong><small>${demo ? 'Sample workspace' : roleName + ' account'}</small></span>
-          ${icon('chevron-expand')}
-        </button>
-      </div>
-    </aside>
-    <div class="shell">
-      <header class="topbar">
-        <button type="button" class="icon-button sh-menu" data-tool="navigation" aria-label="All workspace pages">${icon('list')}</button>
-        ${role==='applicant' ? `<a class="icon-button home-link" href="#home" aria-label="Home" ${page==='home'?'aria-current="page"':''}>${icon('house-door')}</a>` : ''}
-        <div class="breadcrumb"><span>${roleName} workspace</span>${icon('chevron-right')}<strong>${title}</strong></div>
-        <div class="top-actions">
-          ${demo ? '' : `<a class="key-access" href="#api-key" ${page==='api-key'?'aria-current="page"':''}>${icon('key')} API Key <span data-key-state></span></a>`}
-          ${preferences()}
-          <button class="quick-search" type="button" data-action="search" aria-label="Quick search">${icon('search')}<span>Quick search</span><kbd>Ctrl K</kbd></button>
-          <button class="icon-button" type="button" data-action="activity" aria-label="Recent activity">${icon('bell')}${((reviewCount && role === 'recruiter')||hasNewEvents()) ? '<b class="dot"></b>' : ''}</button>
-          <button class="top-role" type="button" data-action="account" aria-label="Account menu"><span class="avatar purple">${demo ? roleName[0] : escapeHtml(initials(sessionInfo.user.name))}</span></button>
-        </div>
-      </header>
-      <nav class="mobile-nav main-links" aria-label="Workspace">${nav}</nav>
-      <main id="main" tabindex="-1" class="main">
-        ${demo ? `<div class="sample-banner">
-          <span class="sample-caption">${icon('play-circle')} <strong>${roleName} demo</strong> · Sample data</span>
-          <button type="button" class="text-button" data-action="exit-demo">Exit demo ${icon('box-arrow-right')}</button>
-        </div>` : ''}
-        ${state.hub.profile.blind?'<div class="sample-banner">Blind screening is on. Identifying details are hidden. <a href="#settings">Settings</a></div>':''}
-        ${contextNav}${renderedPages[page]()}
-      </main>
-    </div>`;
+  const openings = ['jobs','browse','saved'].includes(page) ? {
+    jobs:state.jobs, submissions:state.candidates, saved:state.hub.saved||[],blocked:state.hub.blocked||[],
+    companies:state.hub.companies||{}, hasFile:!!state.savedResume, reviewed:!!state.savedResume?.review,
+    query:page==='browse'&&state.jobs.some(j=>j.open)?openingFilters():'', archived:jobView==='archived'
+  } : null;
+  const isHiring=page==='overview';
+  const applications=['home','applications','overview'].includes(page)?
+    state.candidates.filter(c=>isHiring||c.mine).sort(sortNewest):null;
+  const review=state.savedResume?.review;
+  const board=applications?{
+    applications,jobs:state.jobs,saved:state.hub.saved||[],meetings:state.hub.meetings||{},
+    schedule:upcomingInterviews(applications),today:new Date().toISOString(),starter:starterGuide(),
+    apiOnly:sessionInfo.apiOnly&&!demo, spotlight:page==='home'?resumeSpotlight():'',
+    completed:readyForPlan(review)?Number(review.completed):null,
+    chartPeriod,activity:isHiring?pipelineSummary(applications):'',roles:isHiring?applicationsPerRole():'',
+    skills:isHiring?skillsChart(applications):'',recent:isHiring?candidateTable(applications.slice(0,5),false):''
+  }:null;
+  views.workspace({page,title,group,primary,secondary,sections,reviewCount,role,demo,
+    user:sessionInfo.user,urdu,alerts:(reviewCount>0&&role==='recruiter')||hasNewEvents(),
+    blind:!!state.hub.profile.blind,home:currentNav()[0], openings,
+    board,content:openings||board?'':renderedPages[page]()});
   if (page === 'overview') drawChart();
   if (page === 'integrations' || page === 'ai-work' || page === 'api-key') loadAiPanel();
   if (page === 'resume') syncReviewChat(true);
@@ -772,84 +680,6 @@ function render() {
   if(page==='mock' && practiceSession) paintPractice();
   if(page==='builder' && writer?.result) paintWriter();
   if(page==='builder' && sessionInfo.apiOnly && !demo) previewStudio();
-}
-
-function overview() {
-  const candidates = [...state.candidates].sort(sortNewest);
-  const shortlisted = candidates.filter(candidate => candidate.status === 'Shortlisted').length;
-  const pending = candidates.filter(candidate => candidate.status === 'In review').length;
-  const open = state.jobs.filter(job => job.open).length;
-  const scored = candidates.filter(candidate => Number.isFinite(candidate.score));
-  const average = scored.length ? Math.round(scored.reduce((total, candidate) => total + candidate.score, 0) / scored.length) : null;
-  const metrics = [
-    ['Open roles', open, 'briefcase', 'purple', 'Across the workspace'],
-    ['Applications', candidates.length, 'people', 'blue', `<strong>${pending} <span>awaiting review</span></strong>`],
-    sessionInfo.apiOnly && !demo ? ['Ready for review', candidates.filter(c=>c.processing==='Ready'&&c.status==='In review'&&c.canDownload).length,'file-earmark-text','orange','Readable files awaiting review'] : ['Average match', average === null ? '—' : average + '%', 'stars', 'orange', `${scored.length} / ${candidates.length} <span>applications scored</span>`],
-    ['Shortlisted', shortlisted, 'person-check', 'mint', 'Ready for interview prep'],
-  ];
-  const nextMeeting = upcomingInterviews(candidates)[0];
-  const metricHtml = metrics.map(([label, value, name, tone, note]) => `
-    <section class="metric">
-      <div class="metric-top">${square(name, tone)}<span>${label}</span></div>
-      <div class="metric-value">${value}</div>
-      <p class="metric-note">${note}</p>
-    </section>`).join('');
-  const period = `<select id="chart-period" aria-label="Application activity date range">
-    ${option('28', 'Last 4 weeks', String(chartPeriod))}${option('14', 'Last 2 weeks', String(chartPeriod))}${option('7', 'Last 7 days', String(chartPeriod))}
-  </select>`;
-  return `
-    ${pageHeading('Hiring overview', 'Track open roles, review candidates, and prepare for interviews.', button('Post a job', 'new-job', 'plus-lg', 'primary'))}
-    ${starterGuide()}
-    <section class="hero">
-      <div class="hero-copy">
-        ${!candidates.length && !demo?`
-        <span class="hero-label">${icon('briefcase')} ${accountText('Hiring workspace','بھرتی کا ڈیش بورڈ')}</span>
-        <h2>${open?accountText('Waiting for applications','درخواستوں کا انتظار ہے'):accountText('Start hiring','بھرتی شروع کریں')}</h2>
-        <p>${open?accountText('Your open roles are listed. New applications will appear here for review.','آپ کی آسامیاں شائع ہو گئی ہیں۔ نئی درخواستیں جائزے کے لیے یہاں نظر آئیں گی۔'):accountText('Add the role, skills and closing date so applicants know what to expect.','عہدہ، ضروری مہارتیں اور آخری تاریخ شامل کریں۔')}</p>
-        <div class="hero-actions"><a class="btn" href="#jobs">${icon('briefcase')} ${accountText('Manage job postings','ملازمتوں کے اشتہارات دیکھیں')}</a></div>
-        `:`<span class="hero-label">${icon('lightning-charge')} Application review</span>
-        <h2>${pending ? `${pending} <span>${pending === 1 ? 'application to review' : 'applications to review'}</span>` : 'You’re all caught up'}</h2>
-        <p>Review match details and decide who moves to the next stage.</p>
-        <div class="hero-actions">
-          <a class="btn" href="#candidates" data-action="${pending ? 'review-queue' : 'pipeline-filter'}">${pending ? 'Review candidates' : 'View all candidates'} ${icon('arrow-right')}</a>
-        </div>`}
-      </div>
-      <div class="hero-art" aria-hidden="true">
-        <div class="orbit"></div><div class="orbit two"></div><div class="orbit three"></div>
-        <div class="hero-tile">${icon('file-earmark-person')}<span class="tile-line"></span><span class="tile-line short"></span></div>
-        <i class="bi bi-stars hero-spark"></i><i class="bi bi-check-lg hero-check"></i>
-      </div>
-    </section>
-    ${nextMeeting ? `<section class="panel provider-link upcoming">
-      <div><h2>Next interview</h2><p>${e(nextMeeting.candidate.name)} · ${e(new Date(nextMeeting.meeting.start_at).toLocaleString())}</p></div>
-      ${tool('View interview','workflow','calendar3','btn secondary',nextMeeting.candidate.id)}
-    </section>` : ''}
-    <div class="metrics">${metricHtml}</div>
-    ${pipelineSummary(candidates)}
-    <div class="chart-grid">
-      <section class="panel">
-        ${panelHead('Application activity', 'New applications across all roles (UTC)', period)}
-        <div class="chart-body"><canvas id="activity-chart" role="img" aria-label="Application activity"></canvas></div>
-        <details class="activity-data">
-          <summary><span>View date breakdown</span> · <strong></strong> <span>total</span></summary>
-          <table><thead><tr><th scope="col">Dates (UTC)</th><th scope="col">Count</th><th scope="col">Candidates</th></tr></thead><tbody></tbody></table>
-        </details>
-      </section>
-      <section class="panel">
-        ${panelHead('Top candidate skills', 'Most common matches across applications')}
-        ${skillsChart(candidates)}
-      </section>
-    </div>
-    <div class="row dashboard-secondary">
-      <div class="col-lg-8"><section class="panel table-panel">
-      ${panelHead('Recent candidates', 'Latest applications across your job postings', textLink('View all candidates', 'candidates'))}
-      ${candidateTable(candidates.slice(0, 5), false)}
-      </section></div>
-      <div class="col-lg-4"><section class="panel">
-        ${panelHead('Applications per role', 'Select a role to review its applications.')}
-        ${applicationsPerRole()}
-      </section></div>
-    </div>`;
 }
 
 function applicationsPerRole() {
@@ -1010,27 +840,6 @@ function candidatesPage() {
       ${panelHead('Applications', '', `<div class="actions">${button('Export CSV', 'csv', 'download')}${button('Download PDF', 'pdf', 'file-earmark-pdf')}</div>`)}
       <div id="filtered-list">${candidateTable(visibleCandidates(), true)}</div>
     </section>`;
-}
-
-function jobsPage(isApplicant) {
-  const jobs = state.jobs.filter(job => isApplicant ? job.open : Boolean(job.archived) === (jobView === 'archived'));
-  const reviewAction = button('Post a job', 'new-job', 'plus-lg', 'primary');
-  return `
-    ${isApplicant ? pageHeading('Browse jobs', 'Find a role that fits your skills and save it for later.') :
-      pageHeading('Job postings', 'Create, close, and manage active or archived postings.', reviewAction)}
-    ${isApplicant ? `<div class="apply-banner applicant-banner">
-      ${square('file-earmark-person', 'purple')}
-      <div><h2>Get a private resume review</h2>
-        <p>Check your score, find gaps and practice interview questions before you apply.</p></div>
-      <a class="btn primary" href="#resume">${icon('stars')} ${state.savedResume?.review ? 'View my review' : 'Review my resume'}</a>
-    </div>` : `<div class="role-tabs job-tabs" role="group" aria-label="Job list">
-      <button type="button" data-action="job-view" data-id="current" aria-pressed="${jobView === 'current'}">Current postings</button>
-      <button type="button" data-action="job-view" data-id="archived" aria-pressed="${jobView === 'archived'}">Archived</button>
-    </div>`}
-    ${isApplicant && jobs.length?openingFilters():''}
-    ${jobs.length ? `<div class="jobs-grid">${jobs.map(job => jobCard(job, isApplicant)).join('')}</div>` :
-      `<div class="panel">${empty(jobView === 'archived' && !isApplicant ? 'No archived postings' : 'No job postings',
-        isApplicant ? 'Check back for open roles.' : 'Post a job to start accepting applications.', 'briefcase')}</div>`}`;
 }
 
 function jobCard(job, isApplicant) {

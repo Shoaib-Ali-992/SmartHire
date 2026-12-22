@@ -348,7 +348,9 @@ def main():
     parser.add_argument("--once", action="store_true", help="Process one polling cycle and exit.")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
-    path = os.environ.get("SH_DATABASE", "instance/smarthire.sqlite3")
+    path = os.environ.get("SH_DATABASE","")
+    if not path.startswith(("postgresql://","postgres://")):
+        raise SystemExit("Set SH_DATABASE to a PostgreSQL connection URL.")
     file_key()
     initialize(path)
     smtp_enabled = bool(os.getenv("SMTP_HOST") and os.getenv("SMTP_FROM"))

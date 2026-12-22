@@ -25,6 +25,10 @@ services:
       - key: SH_EXTERNAL_AI
         value: "0"
       - key: SH_LOCAL_AI
+        value: "0"
+      - key: SH_PERSONAL_AI
+        value: "1"
+      - key: SH_API_ONLY_REVIEWS
         value: "1"
       - key: SH_AI_DAILY_LIMIT
         value: "0"

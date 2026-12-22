@@ -60,7 +60,7 @@ function signupSuccess() {
   const label=employer?t('Recruiter','ریکروٹر'):t('Applicant','درخواست گزار');
   const next=employer?t('Set up company profile','کمپنی کا پروفائل بنائیں'):t('Add your resume','ریزیومے شامل کریں');
   document.title=title+' | SmartHire';
-  app.innerHTML=`<main id="main" tabindex="-1" class="recovery-page join-page">
+  views.content(`<main id="main" tabindex="-1" class="recovery-page join-page">
     <div class="auth-container">
       <a class="brand" href="/"><img alt="" src="/static/assets/favicon.png">SmartHire</a>
       <section class="auth-card join-complete" aria-labelledby="ready-title">
@@ -82,7 +82,7 @@ function signupSuccess() {
         <button class="text-button" id="join-home" type="button">${t('Go to dashboard','ڈیش بورڈ پر جائیں')}</button>
         <p class="form-error" role="alert" hidden></p>
       </section>
-    </div></main>`;
+    </div></main>`);
   document.getElementById('ready-title').focus();
   async function open(page) {
     const card=document.querySelector('.join-complete');

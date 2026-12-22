@@ -1,4 +1,5 @@
 """Regression coverage for final-year project acceptance workflows."""
+from api_test import client_for, cli_for
 from contextlib import closing
 from io import BytesIO
 import json
@@ -14,6 +15,7 @@ from reportlab.pdfgen import canvas
 from db import connect
 from screening import analyze_text
 from server import create_app
+from pgfixture import isolated
 from worker import expire_resumes, review_one, screen_one
 
 
@@ -45,7 +47,7 @@ class Workflows(unittest.TestCase):
         self.addCleanup(legacy.stop)
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
-        self.dbfile = Path(scratch.name) / 'smarthire.sqlite3'
+        self.dbfile = isolated(self,Path(scratch.name) / 'smarthire.sqlite3')
         self.app = create_app({
             'TESTING': True, 'DATABASE': self.dbfile, 'SECRET_KEY': 'a' * 40,
             'SESSION_COOKIE_SECURE': False, 'RECRUITER_INVITE': 'test-invite', 'MAIL_ENABLED': False,
@@ -67,7 +69,7 @@ class Workflows(unittest.TestCase):
         return client.open(path, method=method, json=body, data=data, headers={'X-CSRF-Token': csrf})
 
     def register(self, role, name):
-        client = self.app.test_client()
+        client = client_for(self.app)
         response = self.mutate(client, '/api/register', body={
             'name': name.title(), 'email': name + '@example.test', 'role': role,
             'invite': 'test-invite', 'password': 'example passphrase',
@@ -78,6 +80,16 @@ class Workflows(unittest.TestCase):
     def submit(self, filename, data):
         return self.mutate(self.applicant, f'/api/jobs/{self.job_id}/applications',
                            data={'resume': (BytesIO(data), filename), 'experience': '3'})
+
+    def test_payload_validation_hides_credentials(self):
+        guest = client_for(self.app)
+        password = 'secret supplied for invalid request only'
+        res = self.mutate(guest, '/api/login', body={'email': ['invalid'], 'password': password})
+        self.assertEqual(res.status_code,400)
+        self.assertNotIn(password,str(res.json))
+        self.assertNotIn('input',res.json)
+        res = self.mutate(self.recruiter,'/api/jobs',body={**self.job,'experience': True})
+        self.assertEqual(res.status_code,400)
 
     def test_submission_timeline_report_and_permissions(self):
         self.assertEqual(self.applicant.get('/api/workspace').json['jobs'][0]['deadline'], self.job['deadline'])
@@ -115,7 +127,7 @@ class Workflows(unittest.TestCase):
             conn.execute('UPDATE applications SET coaching=NULL WHERE id=?', (application,))
         self.assertGreaterEqual(len(self.applicant.get(path).json['coaching']['practice']), 5)
         self.app.config['DEMO_ENABLED'] = True
-        legacy_preview = self.mutate(self.app.test_client(), '/api/demo/coaching', body={
+        legacy_preview = self.mutate(client_for(self.app), '/api/demo/coaching', body={
             'title': self.job['title'], 'matched': workspace[0]['skills'], 'missing': workspace[0]['missing'],
             'profile': details['profile'], 'evidence': details['evidence'], 'questions': details['questions'],
         })
@@ -138,14 +150,14 @@ class Workflows(unittest.TestCase):
     def test_signin_role_is_fixed_and_logout_revokes_only_that_session(self):
         self.app.config['DEMO_ENABLED'] = True
         credentials = {'email': 'applicant@example.test', 'password': 'example passphrase', 'role': 'recruiter'}
-        guest = self.app.test_client()
+        guest = client_for(self.app)
         self.assertEqual(guest.get('/api/workspace').status_code, 401)
-        with guest.get('/demo?role=recruiter') as sample:
-            self.assertEqual(sample.status_code, 200)
+        sample = guest.get('/demo?role=recruiter')
+        self.assertEqual(sample.status_code, 200)
         no_invite = self.mutate(guest, '/api/register', body={**credentials, 'name': 'New', 'email': 'new@example.test'})
         self.assertEqual(no_invite.status_code, 201)
         self.assertEqual(no_invite.json["user"]["role"], "recruiter")
-        guest = self.app.test_client()
+        guest = client_for(self.app)
         login = self.mutate(guest, '/api/login', body=credentials)
         self.assertEqual(login.json['user']['role'], 'applicant')
         self.assertFalse(login.json['demoEnabled'])
@@ -311,7 +323,7 @@ class Workflows(unittest.TestCase):
             self.assertEqual(self.applicant.get('/api/me/reviews/' + review['id']).status_code, 404)
             conn.execute("UPDATE private_resumes SET uploaded='2020-01-01'")
             expire_resumes(conn, 5)
-            self.assertEqual(conn.execute('SELECT COUNT(*) FROM private_reviews').fetchone()[0], 0)
+            self.assertEqual(conn.execute('SELECT COUNT(*) AS n FROM private_reviews').fetchone()['n'], 0)
 
     def test_quota_cooldown_and_daily_budget_survive_worker_restart(self):
         environment = {'SH_EXTERNAL_AI': '1', 'GEMINI_API_KEY': 'fixture',
@@ -328,8 +340,8 @@ class Workflows(unittest.TestCase):
                     result = analyze_text('Experience\nBuilt Flask services and tests in Python.', self.job, conn=conn)
                     self.assertEqual(result['source'], 'Local AI · MiniLM')
                     self.assertEqual(result['score'], 67)
-                    self.assertEqual(conn.execute('SELECT SUM(calls) FROM ai_usage').fetchone()[0], 2)
-                    self.assertTrue(all(row[0] > 0 for row in conn.execute('SELECT blocked_until FROM ai_usage')))
+                    self.assertEqual(conn.execute('SELECT SUM(calls) AS n FROM ai_usage').fetchone()['n'], 2)
+                    self.assertTrue(all(row['blocked_until'] > 0 for row in conn.execute('SELECT blocked_until FROM ai_usage')))
             self.assertEqual(len(calls), 2)
             self.assertIn('googleapis.com', calls[0])
             self.assertIn('groq.com', calls[1])

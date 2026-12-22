@@ -15,7 +15,7 @@ class Railway(unittest.TestCase):
         }
         self.env.update(
             RAILWAY_PUBLIC_DOMAIN="smart-hire-example.up.railway.app",
-            RAILWAY_VOLUME_MOUNT_PATH="/data", PORT="8080", SH_EXTERNAL_AI="1",
+            RAILWAY_VOLUME_MOUNT_PATH="/data", SH_DATABASE="postgresql://db.test/smarthire", PORT="8080", SH_EXTERNAL_AI="1",
             OPENAI_API_KEY="ignored", SH_DEMO_ENABLED="1", SH_AI_DAILY_LIMIT="100",
         )
 
@@ -119,6 +119,7 @@ class Railway(unittest.TestCase):
 
     def test_no_untrusted_fallback(self):
         for override in [
+            {"SH_DATABASE": ""},
             {"RAILWAY_PUBLIC_DOMAIN": ""},
             {"RAILWAY_PUBLIC_DOMAIN": "smart.up.railway.app.example.test"},
             {"RAILWAY_VOLUME_MOUNT_PATH": "/tmp"},

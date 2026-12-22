@@ -1,6 +1,8 @@
 """Role-specific application screens. Authenticated SmartHire sessions only."""
+from fastapi import Depends
+from uuid import UUID
 
-from flask import jsonify, request
+from transport import json_response, request
 import json
 from datetime import datetime, timedelta, timezone
 import time
@@ -51,13 +53,11 @@ def setup(app, db, account, require, limit):
             raise ApiError("Open your own workspace.", 403)
 
     @app.get("/api/integrations")
-    @require("admin")
-    def integrations(user):
-        return jsonify(workspace=workspace_ai.panel(db()),personal=personal.settings(db(), app, user))
+    def integrations(user: dict = Depends(require("admin"))):
+        return json_response(workspace=workspace_ai.panel(db()),personal=personal.settings(db(), app, user))
 
-    @app.get("/api/ai-report/<kind>/<uuid:record_id>")
-    @require()
-    def report(user, kind, record_id):
+    @app.get("/api/ai-report/{kind}/{record_id:uuid}")
+    def report(kind: str, record_id: UUID, user: dict = Depends(require())):
         uid, c, rid = user["id"], db(), str(record_id)
         try:
             if kind == "resume" and user["role"] == "applicant":
@@ -67,19 +67,18 @@ def setup(app, db, account, require, limit):
             elif kind == "application" and user["role"] == "recruiter":
                 ref = R.candidate(c, uid, rid)
                 if ref["blind"]:
-                    return jsonify(hidden=True)
+                    return json_response(hidden=True)
                 results = report_rows(c, uid, ref)
             else:
                 raise ApiError("Open your own workspace.", 403)
         except R.Refused as exc:
             raise ApiError("This review is no longer available. Refresh the page.", 404) from exc
-        return jsonify(personal=personal.settings(c,app,user), results=results,
+        return json_response(personal=personal.settings(c,app,user), results=results,
                        workspace=workspace_ai.hiring_choice(c,app) if kind=="application" else None,
                        version=ref["resume_version"])
 
     @app.get("/api/ai-work")
-    @require()
-    def workspace(user):
+    def workspace(user: dict = Depends(require())):
         check_role(user)
         c = db()
         uid = user["id"]
@@ -110,12 +109,11 @@ def setup(app, db, account, require, limit):
                 if v and (not blind or k in ("relevant_skills", "skills_to_verify"))
             }
             results.append(item)
-        return jsonify(results=results, more=len(rows)>10, blind=blind,
+        return json_response(results=results, more=len(rows)>10, blind=blind,
                        personal=personal.settings(c,app,user))
 
     @app.post("/api/ai-work")
-    @require()
-    def update(user):
+    def update(user: dict = Depends(require())):
         check_role(user)
         b = json_body()
         action = required_string(b, "action", 16)
@@ -145,4 +143,4 @@ def setup(app, db, account, require, limit):
             except R.Refused as exc:
                 raise ApiError(str(exc), 404) from None
             R.audit(c, uid, "AI workspace · " + action + " · " + rid)
-        return jsonify(ok=True)
+        return json_response(ok=True)

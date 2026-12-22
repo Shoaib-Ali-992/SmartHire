@@ -1,4 +1,6 @@
 """Career tools, collaboration and administration."""
+from fastapi import Depends
+from uuid import UUID
 
 import base64
 from datetime import datetime, timezone
@@ -10,7 +12,8 @@ import re
 import time
 from urllib.parse import urlsplit
 from uuid import uuid4
-from flask import jsonify, request, send_file, session
+from fastapi.responses import Response
+from transport import json_response, request, send_file, session
 from werkzeug.security import check_password_hash
 from PIL import Image
 import career
@@ -207,8 +210,7 @@ def setup(app, db, require, account, limit, require_demo):
         )
 
     @app.post('/api/account/sign-out-others')
-    @require()
-    def sign_out_others(user):
+    def sign_out_others(user: dict = Depends(require())):
         if body().get("confirm") is not True:
             raise Error("Confirm signing out other sessions.",400)
         uid = user["id"]
@@ -221,11 +223,10 @@ def setup(app, db, require, account, limit, require_demo):
             db().execute("DELETE FROM login_sessions WHERE user_id=? AND digest<>?",(uid,current))
             db().execute("DELETE FROM session_codes WHERE user_id=? AND purpose='login'",(uid,))
             log(uid,"Signed out other sessions")
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
     @app.get('/api/hub')
-    @require()
-    def hub(user):
+    def hub(user: dict = Depends(require())):
         uid = user['id']
         p = member(db(), uid)
         profile = {k: p[k] for k in PUBLIC + ('skills', 'blind', 'plan_until')}
@@ -240,7 +241,7 @@ def setup(app, db, require, account, limit, require_demo):
             checkout=list(prices(user['role'])) if billing_ready(user['role']) else [],
         )
         if user['role'] == 'admin':
-            return jsonify(profile=profile, admin=admin_view())
+            return json_response(profile=profile, admin=admin_view())
         recruiting = user['role'] == 'recruiter'
         data = dict(
             profile=profile,
@@ -342,11 +343,10 @@ def setup(app, db, require, account, limit, require_demo):
                 data['versions'] = [v for v in data['versions'] if [i['label'] for i in v['criteria']] == labels]
                 if history and [i['label'] for i in data['previous']['criteria']] != labels:
                     data.pop('previous', None)
-        return jsonify(data)
+        return json_response(data)
 
     @app.post('/api/profile')
-    @require()
-    def profile(user):
+    def profile(user: dict = Depends(require())):
         uid = user['id']
         values = body()
         company = field(values, 'company', 100) if user['role'] == 'recruiter' else ''
@@ -384,11 +384,10 @@ def setup(app, db, require, account, limit, require_demo):
                 ),
             )
             log(uid, 'Updated profile')
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
     @app.post('/api/bookmark')
-    @require('applicant')
-    def bookmark(user):
+    def bookmark(user: dict = Depends(require('applicant'))):
         jid = need(body(), 'id', 50)
         with write(db()):
             if body().get('save'):
@@ -396,11 +395,10 @@ def setup(app, db, require, account, limit, require_demo):
                 db().execute('INSERT OR IGNORE INTO saved_jobs VALUES(?,?)', (user['id'], jid))
             else:
                 db().execute('DELETE FROM saved_jobs WHERE user_id=? AND job_id=?', (user['id'], jid))
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
     @app.post('/api/tickets')
-    @require()
-    def ticket(user):
+    def ticket(user: dict = Depends(require())):
         limit('ticket', user['id'], 12, 3600)
         jid = field(body(), 'job', 50) or None
         with write(db()):
@@ -410,11 +408,10 @@ def setup(app, db, require, account, limit, require_demo):
                 'INSERT INTO tickets VALUES(?,?,?,?,NULL,?)',
                 (str(uuid4()), user['id'], jid, need(body(), 'details', 1500), now()),
             )
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
     @app.post('/api/manage')
-    @require('admin')
-    def manage(user):
+    def manage(user: dict = Depends(require('admin'))):
         values = body()
         action = need(values, 'action', 25)
         uid = field(values, 'id', 50)
@@ -480,11 +477,10 @@ def setup(app, db, require, account, limit, require_demo):
                 if action not in ('answer', 'budget')
                 else action + ' updated ' + uid,
             )
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
     @app.post('/api/account/delete')
-    @require()
-    def delete_account(user):
+    def delete_account(user: dict = Depends(require())):
         if user['role'] == 'admin':
             raise Error('An operator must manage administrator access.', 403)
         uid = user['id']
@@ -519,11 +515,10 @@ def setup(app, db, require, account, limit, require_demo):
             db().execute('DELETE FROM users WHERE id=?', (uid,))
             log(None, 'Account deleted')
         session.clear()
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
     @app.post('/api/team')
-    @require('recruiter')
-    def team(user):
+    def team(user: dict = Depends(require('recruiter'))):
         uid = user['id']
         limit('team', uid, 25, 3600)
         with write(db()):
@@ -547,11 +542,10 @@ def setup(app, db, require, account, limit, require_demo):
             else:
                 db().execute('INSERT OR IGNORE INTO teammates VALUES(?,?)', (uid, colleague['id']))
                 log(uid, 'Granted reviewer access')
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
-    @app.post('/api/interview/<uuid:aid>')
-    @require('recruiter')
-    def interview(user, aid):
+    @app.post('/api/interview/{aid:uuid}')
+    def interview(aid: UUID, user: dict = Depends(require('recruiter'))):
         uid = user['id']
         aid = str(aid)
         v = body()
@@ -629,7 +623,7 @@ def setup(app, db, require, account, limit, require_demo):
                 else:
                     raise Error('Choose an interview action.')
             log(uid, action + ' saved')
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
     def read_resume(user):
         if request.files.get('resume'):
@@ -652,7 +646,7 @@ def setup(app, db, require, account, limit, require_demo):
         except ResumeError as exc:
             raise Error(str(exc), 422) from exc
 
-    @app.post('/api/tools/<tool>')
+    @app.post('/api/tools/{tool}')
     def tools(tool):
         user = account()
         role = 'recruiter' if tool in ('description', 'bulk') else 'applicant'
@@ -702,7 +696,7 @@ def setup(app, db, require, account, limit, require_demo):
                     )
                     if member(db(), uid)['blind']:
                         filename = 'File ' + key[:8]
-            return jsonify(id=key, job_id=jid, label=filename, result=summary, created=created)
+            return json_response(id=key, job_id=jid, label=filename, result=summary, created=created)
         if tool == 'ats':
             _, text = read_resume(user)
             terms = list(
@@ -714,20 +708,20 @@ def setup(app, db, require, account, limit, require_demo):
             if studio.enabled() and uid:
                 for key in ("score", "match"):
                     findings.pop(key, None)
-            return jsonify(findings)
+            return json_response(findings)
         if request.content_length and request.content_length > 350000:
             raise Error('Shorten your input and try again.', 413)
         v = body()
         if tool == 'description':
             title = need(v, 'title', 100)
             count('Writing drafts')
-            return jsonify(career.suggest(title))
+            return json_response(career.suggest(title))
         if tool == 'answer' and studio.enabled() and uid:
             raise Error('Use your personal API for interview feedback.', 409)
         if tool == 'answer':
             question, answer = need(v, 'question', 800), need(v, 'answer', 5000)
             count('Practice answers')
-            return jsonify(career.evaluate(question, answer, field(v, 'topic', 200)))
+            return json_response(career.evaluate(question, answer, field(v, 'topic', 200)))
         if tool == 'recommend':
             text = field(v, 'skills', 3000)
             if uid and v.get('include'):
@@ -751,7 +745,7 @@ def setup(app, db, require, account, limit, require_demo):
                 results.append(
                     dict(id=field(job, 'id', 60), score=score or 0, matched=matched, missing=missing)
                 )
-            return jsonify(results=sorted(results, key=lambda i: -i['score']))
+            return json_response(results=sorted(results, key=lambda i: -i['score']))
         if tool in ('documents', 'pdf', 'docx'):
             details = {
                 k: field(v, k, n)
@@ -777,7 +771,7 @@ def setup(app, db, require, account, limit, require_demo):
                 count('Writing drafts')
             draft = career.documents(details)
             if tool == 'documents':
-                return jsonify(draft)
+                return json_response(draft)
             kind = 'resume' if v.get('kind') == 'resume' else 'cover'
             if kind == 'cover' and v.get('cover'):
                 draft['cover'] = need(v, 'cover', 10000)
@@ -793,15 +787,13 @@ def setup(app, db, require, account, limit, require_demo):
             )
         raise Error('Tool unavailable.', 404)
 
-    @app.delete('/api/bulk/<uuid:key>')
-    @require('recruiter')
-    def remove_bulk(user, key):
+    @app.delete('/api/bulk/{key:uuid}')
+    def remove_bulk(key: UUID, user: dict = Depends(require('recruiter'))):
         db().execute('DELETE FROM bulk_review WHERE id=? AND owner=?', (str(key), user['id']))
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
     @app.post('/api/billing')
-    @require()
-    def billing(user):
+    def billing(user: dict = Depends(require())):
         import stripe
 
         uid = user['id']
@@ -833,7 +825,7 @@ def setup(app, db, require, account, limit, require_demo):
                 )
         except stripe.StripeError:
             raise Error('The payment service is temporarily unavailable.', 503)
-        return jsonify(url=result.url)
+        return json_response(url=result.url)
 
     @app.post('/api/billing/webhook')
     def webhook():
@@ -852,11 +844,11 @@ def setup(app, db, require, account, limit, require_demo):
             'customer.subscription.updated',
             'customer.subscription.deleted',
         ):
-            return '', 204
+            return Response(status_code=204)
         sub = event.data.object
         uid = sub.metadata.get('user')
         if not uid:
-            return '', 204
+            return Response(status_code=204)
         if event.type != 'customer.subscription.deleted':
             sub = stripe.Subscription.retrieve(sub.id, api_key=os.environ['STRIPE_SECRET_KEY'])
         with write(db()):
@@ -865,17 +857,17 @@ def setup(app, db, require, account, limit, require_demo):
                 .execute('INSERT OR IGNORE INTO billing_events VALUES(?,?)', (event.id, now()))
                 .rowcount
             ):
-                return '', 204
+                return Response(status_code=204)
             user = db().execute('SELECT * FROM users WHERE id=?', (uid,)).fetchone()
             if not user:
-                return '', 204
+                return Response(status_code=204)
             choices = prices(user['role'])
             tier = next((name for name, price in choices.items()
                          if any(line.price.id == price for line in sub['items'].data)), None)
             if not tier and not (member(db(),uid)['subscription']==sub.id and sub.status=='canceled'):
-                return '', 204
+                return Response(status_code=204)
             if member(db(), uid)['subscription'] not in (sub.id, None):
-                return '', 204
+                return Response(status_code=204)
             active = sub.status in ('active', 'trialing')
             db().execute(
                 'UPDATE members SET plan=?,plan_until=NULL,subscription=?,customer=? WHERE user_id=?',
@@ -887,4 +879,4 @@ def setup(app, db, require, account, limit, require_demo):
                 ),
             )
             log(uid, 'Subscription ' + sub.status)
-        return '', 204
+        return Response(status_code=204)

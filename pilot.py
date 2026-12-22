@@ -19,7 +19,7 @@ def setup_terminal(database, hostname):
     """The Codespace owner can initialize the same empty database without copying codes."""
     if not all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr)):
         raise SystemExit("Run setup in the private, interactive Codespaces terminal.")
-    if not database.is_file() or not (database.parent / "settings.json").is_file():
+    if isinstance(database,Path) and (not database.is_file() or not (database.parent / "settings.json").is_file()):
         raise SystemExit("Wait for SmartHire to start, or run bash .devcontainer/start.sh.")
     venv = Path(__file__).resolve().parent / ".venv"
     interpreter = venv / "bin/python"
@@ -59,8 +59,11 @@ def main():
     os.chdir(root)
     os.umask(0o077)
     store = root / "instance" / "pilot"
+    database=os.environ.get("SH_DATABASE","")
+    if not database.startswith(("postgresql://","postgres://")):
+        raise SystemExit("Set SH_DATABASE to a dedicated test PostgreSQL database first.")
     if sys.argv[1:] == ["setup"]:
-        return setup_terminal(store / "pilot.sqlite3", hostname)
+        return setup_terminal(database, hostname)
     if sys.argv[1:] not in (["info"], ["start"]):
         raise SystemExit("Use python pilot.py setup, python pilot.py info or .venv/bin/python pilot.py start")
     store.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -98,11 +101,13 @@ def main():
     os.environ.update(
         clean,
         **config,
-        SH_DATABASE=str(store / "pilot.sqlite3"),
+        SH_DATABASE=database,
         SH_TRUSTED_HOSTS=hostname + ",127.0.0.1,localhost",
         SH_PUBLIC_URL="https://" + hostname,
         SH_BEHIND_PROXY="1",
-        SH_LOCAL_AI="1",
+        SH_LOCAL_AI="0",
+        SH_PERSONAL_AI="1",
+        SH_API_ONLY_REVIEWS="1",
         SH_EXTERNAL_AI="0",
         SH_AI_DAILY_LIMIT="0",
         SH_RESUME_RETENTION_DAYS="7",

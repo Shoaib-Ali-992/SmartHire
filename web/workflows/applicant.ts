@@ -19,33 +19,6 @@ function openApplication(id) {
   go(reviewLink(id).slice(1));
 }
 
-function applicantCards() {
-  const applied = state.candidates.filter(candidate => candidate.mine).sort(sortNewest);
-  return `
-    ${pageHeading('My applications', 'Review your progress and prepare for each role.',
-      '<a class="btn primary" href="#browse">Browse jobs ' + icon('arrow-right') + '</a>')}
-    ${applied.length ? `<div class="application-list">${applied.map(candidate => {
-      const job = getJob(candidate.jobId);
-      const title = candidate.jobTitle || job?.title || 'Application';
-      return `<article class="application-card panel">
-        <div class="application-card-role">${square(job?.icon || 'briefcase', job?.tone || 'purple')}
-          <div><h2><a href="${reviewLink(candidate.id)}">${escapeHtml(title)}</a></h2>
-          <p>${job?.team ? escapeHtml(job.team) + ' · ' : ''}Applied ${dateLabel(candidate.applied)}</p></div>
-        </div>
-        <div class="application-card-status">${meetingCard(candidate.id,true)}${statusBadge(candidate.status)}
-          <span>${candidate.score == null ? processingBadge(candidate) : scoreBadge(candidate.score) + ' role match'}</span>
-        </div>
-        <a class="btn secondary" href="${reviewLink(candidate.id)}">${candidate.score == null ? 'View application' : 'View resume review'} ${icon('arrow-right')}</a>
-      </article>`;
-    }).join('')}</div>` :
-      `<section class="panel applicant-empty">
-        ${square('file-earmark-plus', 'purple')}
-        <h2>Your applications will appear here</h2>
-        <p>Upload a resume for a role to get a rating and interview practice.</p>
-        <a class="btn primary" href="#browse">Find a role ${icon('arrow-right')}</a>
-      </section>`}`;
-}
-
 function loadReviewDetails(candidate, title) {
   const revision = [candidate.id, candidate.processing, candidate.status, candidate.updated].join(':');
   if (reviewDetails?.revision === revision) return reviewDetails;

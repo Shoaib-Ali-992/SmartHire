@@ -9,3 +9,10 @@ instance/
 # Source checkouts fetch these pinned files during the build.
 model/model_quint8_avx2.onnx
 model/tokenizer.json
+
+web/node_modules/
+web/.next/
+web/out/
+web/generated/
+web/next-env.d.ts
+web/*.tsbuildinfo

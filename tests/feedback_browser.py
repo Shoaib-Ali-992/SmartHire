@@ -46,7 +46,7 @@ def run():
               t.textContent = text;
               return t.innerHTML;
             }""")
-        page.add_script_tag(path=str(STATIC / "feedback.js"))
+        page.add_script_tag(content=(STATIC.parent / "web/workflows/feedback.ts").read_text())
         page.evaluate("""([answer,q]) => {
             const data = {resume_summary:answer, interview_questions:[q]};
             const visible = feedbackView.fields(data);

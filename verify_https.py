@@ -2,7 +2,8 @@
 
 import os, tempfile, time, secrets, socket, subprocess, sys, re, asyncio, requests, httpx
 def main():
-    with tempfile.TemporaryDirectory() as td:
+    from tests.pgfixture import database
+    with tempfile.TemporaryDirectory() as td, database() as url_db:
         key, cert = td + "/test.key", td + "/test.pem"
         subprocess.run(
             [
@@ -32,7 +33,7 @@ def main():
         url = "https://127.0.0.1:" + port
         env = dict(
             os.environ,
-            SH_DATABASE=td + "/data.sqlite",
+            SH_DATABASE=url_db,
             SH_SECRET_KEY=secrets.token_urlsafe(40),
             SH_FILE_KEY=secrets.token_urlsafe(32),
             SH_PUBLIC_URL=url,
@@ -132,10 +133,11 @@ def main():
                 ),
             )
             # No mail worker or outbound delivery in this isolated TLS fixture.
-            import account_access, signup, sqlite3
+            import account_access, signup
+            from db import connect
             from contextlib import closing
-            with closing(sqlite3.connect(env["SH_DATABASE"])) as db:
-                challenge = db.execute("SELECT challenge FROM pending_signups").fetchone()[0]
+            with closing(connect(env["SH_DATABASE"])) as db:
+                challenge = db.execute("SELECT challenge FROM pending_signups").fetchone()["challenge"]
             pin = signup.code(account_access.recovery_seed(env["SH_SECRET_KEY"]),challenge)
             assert post(c, "register/verify", dict(code=pin))["user"]["verified"]
             assert c.get(url+"/api/workspace").status_code==200

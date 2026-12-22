@@ -1,4 +1,5 @@
 """End-to-end tests on a disposable SmartHire installation. No provider traffic."""
+from api_test import client_for, cli_for
 
 import json
 from contextlib import closing
@@ -45,10 +46,10 @@ class Connectors(unittest.TestCase):
         self.addCleanup(env.stop)
         fixtures.Workflows.setUp(self)
         initialize(self.dbfile)
-        self.admin = self.app.test_client()
+        self.admin = client_for(self.app)
         password = "temporary fictional password"
         self.assertEqual(
-            self.app.test_cli_runner()
+            cli_for(self.app)
             .invoke(args=["create-admin", "admin@example.test", "--password", password])
             .exit_code,
             0,

@@ -1,4 +1,6 @@
 """Per-login provider keys for explicitly requested SmartHire reviews."""
+from fastapi import Depends
+from uuid import UUID
 import json
 import os
 import re
@@ -9,7 +11,7 @@ import evidence_review
 import account_access as access
 from uuid import uuid4
 
-from flask import jsonify, request, session
+from transport import json_response, request, session
 from cryptography.exceptions import InvalidTag
 import ai_records as R
 import ai_providers as P
@@ -267,14 +269,12 @@ def setup(app, db, require, limit):
             raise ApiError("Personal AI is unavailable.", 403)
 
     @app.get("/api/personal-ai")
-    @require()
-    def personal_status(user):
+    def personal_status(user: dict = Depends(require())):
         guard(user)
-        return jsonify(settings(db(), app, user))
+        return json_response(settings(db(), app, user))
 
     @app.post("/api/personal-ai")
-    @require()
-    def configure_personal_ai(user):
+    def configure_personal_ai(user: dict = Depends(require())):
         guard(user)
         body, c = json_body(), db()
         limit("personal-settings", user["id"], 40, 3600)
@@ -289,17 +289,17 @@ def setup(app, db, require, limit):
                 if not row or not locked.rowcount:
                     raise ApiError("Refresh your API settings.",409)
                 access.boost(c,user["id"],row,jobs.usage(c,user["id"],binding()),ApiError)
-            return jsonify(settings(c,app,user))
+            return json_response(settings(c,app,user))
         if action == "remove":
             with write(c):
                 c.execute("DELETE FROM personal_ai WHERE sid=? AND revision=?", (binding(), required_string(body, "revision", 64)))
-            return jsonify(settings(c, app, user))
+            return json_response(settings(c, app, user))
         p = required_string(body, "provider", 32)
         key = required_string(body, "key", 1024)
         if p not in SERVICES or not re.fullmatch(r"[!-~]{12,1024}", key):
             raise ApiError("Choose a supported provider and enter its API key.")
         if action == "models":
-            return jsonify(models=checked_call(models, p, key))
+            return json_response(models=checked_call(models, p, key))
         model = required_string(body, "model", 160)
         if action != "connect" or not valid_model(p, model) or key in model:
             raise ApiError("Use a text model ID from your provider.")
@@ -312,15 +312,26 @@ def setup(app, db, require, limit):
                 revision=excluded.revision,secret=excluded.secret,busy_until=0""",
                 (row["sid"], p, model, row["revision"], secret))
             jobs.configure(c, row["sid"], body)
-        return jsonify(settings(c, app, user))
+        return json_response(settings(c, app, user))
 
-    @app.post("/api/personal-ai/draft", defaults={"kind": "draft", "record_id": None})
-    @app.post("/api/personal-ai/job", defaults={"kind": "job", "record_id": None})
-    @app.post("/api/personal-ai/test", defaults={"kind": "test", "record_id": None})
-    @app.post("/api/personal-ai/practice", defaults={"kind": "practice", "record_id": None})
-    @app.post("/api/personal-ai/<kind>/<uuid:record_id>")
-    @require()
-    def ask_personal_ai(user, kind, record_id):
+    @app.post("/api/personal-ai/draft")
+    def draft_request(user: dict = Depends(require())):
+        return ask_personal_ai("draft",None,user)
+
+    @app.post("/api/personal-ai/job")
+    def job_request(user: dict = Depends(require())):
+        return ask_personal_ai("job",None,user)
+
+    @app.post("/api/personal-ai/test")
+    def test_request(user: dict = Depends(require())):
+        return ask_personal_ai("test",None,user)
+
+    @app.post("/api/personal-ai/practice")
+    def practice_request(user: dict = Depends(require())):
+        return ask_personal_ai("practice",None,user)
+
+    @app.post("/api/personal-ai/{kind}/{record_id:uuid}")
+    def ask_personal_ai(kind: str, record_id: UUID, user: dict = Depends(require())):
         guard(user)
         body, c, rid = json_body(), db(), str(record_id)
         limit("personal-answer", user["id"], 30, 3600)
@@ -369,7 +380,7 @@ def setup(app, db, require, limit):
                 if cached:
                     previous = json.loads(unlock(bytes(cached["payload"])))
                     if previous["question"] == question and previous["model"] == row["model"]:
-                        return jsonify(result_id=cached["id"], cached=True)
+                        return json_response(result_id=cached["id"], cached=True)
             secret = bytes(row["secret"])
             try:
                 key = file_key().decrypt(secret[:12], secret[12:], aad(row)).decode()
@@ -409,9 +420,9 @@ def setup(app, db, require, limit):
                                 draft["draft"][field] = (draft["draft"][field] or clean[field]) if clean.get(field) else ""
                     except (R.Refused, ValueError, KeyError, TypeError, RecursionError):
                         raise ApiError("The provider returned an incomplete or unsupported draft. Your notes are unchanged.", 502) from None
-                    return jsonify(**draft, provider=p, model=row["model"])
+                    return json_response(**draft, provider=p, model=row["model"])
                 if ephemeral:
-                    return jsonify(answer=answer, questions=questions, provider=p, model=row["model"])
+                    return json_response(answer=answer, questions=questions, provider=p, model=row["model"])
                 try:
                     ref = record(c, user, kind, rid, body.get("version"))
                 except R.Refused:
@@ -422,7 +433,7 @@ def setup(app, db, require, limit):
                 if kind == "resume":
                     c.execute("""INSERT INTO ai_questions(id,review_id,question,created,response_id)
                         VALUES(?,?,?,?,?)""", (qid, rid, protect(question.encode()), R.stamp(), result["result_id"]))
-            return jsonify(result)
+            return json_response(result)
         finally:
             with write(c):
                 jobs.finish(c, meter, row, answer)

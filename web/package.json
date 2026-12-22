@@ -1,0 +1,24 @@
+{
+  "name": "smarthire-web",
+  "version": "2.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "prepare:workflows": "node scripts/workflows.mjs",
+    "build": "npm run prepare:workflows && next build --webpack",
+    "check": "npm run prepare:workflows && tsc --noEmit"
+  },
+  "dependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^1.95.0",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.9.3"
+  }
+}

@@ -9,16 +9,13 @@ from urllib.parse import urlsplit
 import requests
 
 
-ASSETS = ("index.html", "studio.js", "studio.css", "app.js", "onboarding.js", "applicant.js", "dashboard.js", "suite.js", "workspace.css", "feedback.js", "feedback.css", "coach.js", "review-chat.js",
-          "personal-ai.js", "integrations.js", "release.js", "workspace-ai.js")
-
-
 def inspect(origin, require_email=False):
     url = urlsplit(origin)
     if (url.scheme != "https" or not url.hostname or url.username is not None or
             url.password is not None or url.query or url.fragment or url.path not in ("","/")):
         raise ValueError("Supply an HTTPS origin without credentials, a path or parameters.")
-    root = Path(__file__).resolve().parents[1] / "static"
+    root = Path(__file__).resolve().parents[1]
+    site = root / "web/out"
     issues = []
 
     def check(name, passed, required=True):
@@ -36,7 +33,7 @@ def inspect(origin, require_email=False):
         start = perf_counter()
         r = get("/signin")
         print("Sign-in HTML response time in ms",round((perf_counter()-start)*1000))
-        check("Sign-in document",r.status_code==200 and r.content==(root/"index.html").read_bytes())
+        check("Sign-in document",r.status_code==200 and r.content==(site/"index.html").read_bytes())
         check("Browser protection headers",r.headers.get("X-Frame-Options")=="DENY"
               and r.headers.get("X-Content-Type-Options")=="nosniff"
               and "frame-ancestors 'none'" in r.headers.get("Content-Security-Policy","")
@@ -55,9 +52,13 @@ def inspect(origin, require_email=False):
         check("Email OTP configured",session.get("recoveryEnabled") is True,False)
         check("Email configured",session.get("mailEnabled") is True,require_email)
         check("Remote access disabled",get("/.well-known/oauth-protected-resource/mcp").status_code==404 and get("/mcp").status_code==404)
-        for asset in ASSETS:
-            r = get("/static/"+asset)
-            check(asset,r.status_code==200 and r.content==(root/asset).read_bytes())
+        for asset in (root/"static").glob("*.css"):
+            r=get("/static/"+asset.name)
+            check(asset.name,r.status_code==200 and r.content==asset.read_bytes())
+        for asset in (site/"_next").rglob("*.js"):
+            url="/"+asset.relative_to(site).as_posix()
+            r=get(url)
+            check(url,r.status_code==200 and r.content==asset.read_bytes())
     return issues
 
 

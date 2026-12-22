@@ -4,7 +4,7 @@ import threading
 from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright
-from werkzeug.serving import make_server
+from api_test import make_server
 
 import personal_ai
 import test_connectors as fixtures
@@ -15,7 +15,7 @@ from worker import review_one
 import review_jobs
 
 
-def inspect_workspace(browser, base, email):
+def inspect_workspace(browser, base, email, dbfile):
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.set_default_timeout(6000)
     errors = []
@@ -47,18 +47,20 @@ def inspect_workspace(browser, base, email):
         check_widths()
         find("[data-tool=language]").click()
         find("[data-tool=theme]").click()
-        page.evaluate("""() => {
-            const id = state.candidates[0].id;
-            state.hub.meetings[id] = {stage:'Interview scheduled', start_at: new Date(Date.now()+600000).toISOString()};
-            render();
-        }""")
-        assert find(".home-stats strong").last.text_content() == "1"
-        assert find(".home-next a").get_attribute("href").endswith("/details")
-        page.evaluate("""() => {
-            state.hub.meetings[state.candidates[0].id].start_at = new Date(Date.now()-3600000).toISOString();
-            render();
-        }""")
-        assert find(".home-stats strong").last.text_content() == "0"
+        from datetime import datetime, timezone, timedelta
+        with closing(connect(dbfile)) as c:
+            aid=c.execute("SELECT id FROM applications LIMIT 1").fetchone()["id"]
+            for minutes, total in [(10,"1"),(-60,"0")]:
+                start=(datetime.now(timezone.utc)+timedelta(minutes=minutes)).isoformat()
+                c.execute("""INSERT INTO meetings(application_id,start_at,stage)
+                          VALUES(?,?,'Interview scheduled')
+                          ON CONFLICT(application_id) DO UPDATE SET start_at=excluded.start_at""",(aid,start))
+                page.reload()
+                find(".home-stats strong").first.wait_for()
+                assert find(".home-stats strong").last.text_content()==total
+                if minutes>0:
+                    assert find(".home-next a").get_attribute("href").endswith("/details")
+            c.execute("DELETE FROM meetings WHERE application_id=?",(aid,))
         find(".home-progress").click()
         with page.expect_response(lambda r: r.url.endswith("/progress") and r.ok):
             find("[data-plan-step=gap]").check()
@@ -220,7 +222,7 @@ def run():
                         with closing(connect(fixture.dbfile)) as c:
                             assert fixtures.screen_one(c)
                         for email in ["applicant", "owner"]:
-                            inspect_workspace(browser, f"http://127.0.0.1:{server.server_port}/", email)
+                            inspect_workspace(browser, f"http://127.0.0.1:{server.server_port}/", email,fixture.dbfile)
                         browser.close()
                 finally:
                     server.shutdown()

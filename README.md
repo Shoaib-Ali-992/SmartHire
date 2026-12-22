@@ -6,9 +6,30 @@
 
 SmartHire is a hiring workspace for small teams. Recruiters post roles, review applications, access resumes submitted to their own jobs, shortlist candidates, and prepare interviews. Applicants can browse jobs, submit PDF or DOCX resumes, view role-specific feedback, and track or withdraw an application.
 
-[Open the SmartHire pilot in GitHub Codespaces](https://codespaces.new/Shoaib-Ali-992/SmartHire)
+## Start locally
 
-Use the smallest available machine and check your personal [included usage](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces) before creating it. Use fictional data only.
+Install Docker Compose v2 and Python 3. From this branch’s root, run
+
+```sh
+python3 setup_dev.py
+docker compose up --build
+```
+
+Open [SmartHire on localhost](http://127.0.0.1:3000). The browser only needs port 3000. The first build needs network access for npm, Python packages and the pinned demo model. Settings are saved once to a private `.env`. Restart with `docker compose up`. Use `docker compose down` to stop without deleting the named volumes.
+
+Use the sample accounts or register fictional accounts in two browser profiles. In local development without mail, registration skips email delivery. The signed-in API workflow requires a provider and HTTPS. Only use sample data over HTTP. Keep the demo and development switches off for real users.
+
+## Architecture
+
+| Layer | Implementation |
+| --- | --- |
+| Browser | Next.js App Router and React with TypeScript. The production export loads a client workspace and keeps the existing hash links. |
+| Screens | `web/components` includes access, navigation, job listings, dashboards and application tracking. `web/workflows` retains the feature controllers and HTML views for detailed forms, reports, interviews, settings and administration. esbuild links those controllers into a private module. Strict TypeScript checks cover the React components and the module interface. |
+| HTTP service | Python 3.12, FastAPI and Uvicorn. `asgi:app` serves the export and API on the same origin. No second runtime for frontend requests. `contracts.py` defines typed request bodies for sign-in, registration, verification, postings, decisions and review progress. |
+| Data | PostgreSQL via psycopg. The web and worker processes share the database and file encryption key. SQLite is limited to old snapshots and test fixtures. |
+| Jobs | `worker.py` handles uploads, queued reviews, account mail, retention and backups. `/healthz` checks database access and `/readyz` checks the worker heartbeat. |
+
+See [build, checks, migration and rollback](MIGRATION.md) before connecting existing accounts. For Codespaces, supply `SH_DATABASE` for a dedicated test PostgreSQL database before starting the container and keep the forwarded port private.
 
 ## Resume studio on Railway
 
@@ -62,43 +83,15 @@ When sample mode is enabled, the sign-in page also offers separate **Applicant d
 
 ## Deploy on a single server
 
-The default Compose file runs a web service and a background worker on a shared SQLite volume. An optional second Compose file runs PostgreSQL. Use a same-host HTTPS reverse proxy in front of port 3000. Compose binds the web service to loopback. The proxy must forward the request host, HTTPS protocol, and client address. Keep demo mode disabled for an installation that handles real applicant data.
-
-1. Copy `.env.example` to `.env`. Generate a random `SH_SECRET_KEY`. For example, run `python3 -c 'import secrets; print(secrets.token_urlsafe(48))'` once. Generate `SH_FILE_KEY` with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`. Protect these keys separately from the database. Keep `.env` out of version control.
-2. Set `SH_TRUSTED_HOSTS` to your application hostname and `127.0.0.1` for the internal health check. Set `SH_PUBLIC_URL` to the public HTTPS origin for secure sessions and email.
-3. Run `docker compose up -d --build`. Use `docker compose ps` and `docker compose logs web worker` to check startup. Verify `/healthz` through the HTTPS address.
-4. Select **Create an account** and choose **Recruiter** or **Applicant**. A referral code is optional and never grants elevated permissions.
-
-5. Create a dedicated administrator account using `docker compose exec web flask --app wsgi create-admin admin@example.com`. Replace the address with an unregistered address you control. Enter a unique password when prompted, sign in through the normal sign-in page, and enable two-factor authentication in Settings. There is no public admin signup or default password. Use `flask --app wsgi create-admin admin@example.com` in a local virtual environment.
-
-For a new PostgreSQL installation, set `POSTGRES_PASSWORD` to a random URL-safe value and run `docker compose -f compose.yml -f compose.postgres.yml up -d --build`. Use the same two `-f` options for later Compose commands. This creates a new database. Switching configurations does not migrate SQLite records. A managed PostgreSQL URL may also be supplied through `SH_DATABASE` in place of the SQLite path. Match the backup client to the server version. The included Debian client matches PostgreSQL 15. Writes are serialized for consistency and workers use leases. Load-test your specific deployment before increasing concurrency.
-
-## Run locally
-
-Use Python 3.12 and install Poppler so `pdftotext` is available on your path. Start the web service in one terminal.
+Use a fresh production `.env` from `.env.example` and the [operations guide](PRODUCTION.md). Set independent high-entropy secrets for `SH_SECRET_KEY`, `SH_FILE_KEY` and `POSTGRES_PASSWORD`. Keep the original application keys on migration. Set `SH_PUBLIC_URL`, trusted hosts, verified mail delivery and a trusted HTTPS proxy. Keep port 3000 private. Use a separate disposable staging database for acceptance testing.
 
 ```sh
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -r requirements.txt
-python prepare_model.py
-export SH_DATABASE="$PWD/instance/smarthire.sqlite3"
-export SH_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
-export SH_DEVELOPMENT=1
-export SH_DEMO_ENABLED=1
-uvicorn asgi:app --host 127.0.0.1 --port 3000 --no-access-log --no-proxy-headers
+docker compose up -d --build
+docker compose ps
+docker compose exec web python manage.py create-admin admin@example.com
 ```
 
-In another terminal, activate the same virtual environment and run the worker with the same database path. These local commands are for fictional data. Before using real files, configure the same persistent `SH_FILE_KEY` for both processes. Without it, development uploads are stored unencrypted.
-
-```sh
-. .venv/bin/activate
-SH_DATABASE="$PWD/instance/smarthire.sqlite3" python worker.py
-```
-
-Open `http://127.0.0.1:3000`. Use a separate browser profile or an incognito window for the applicant account so the two accounts have separate sessions. For fictional data, set `SH_DEMO_ENABLED=1` before starting the web service. Sign out and select a demo from the sign-in page.
-
-Run the included workflow tests with `python -m unittest discover -s tests -v` after installing dependencies and Poppler. They exercise PDF and DOCX screening, sign-in and logout, role and record ownership, private resume sharing and retention, application dates, archiving, PDF export and simulated AI provider failover.
+Replace the example email with an operator-controlled mailbox and enter the password at the prompt. Create the administrator only on a new installation. Successful startup alone does not verify OTP inbox delivery or provider quality.
 
 ## Legacy offline examples for development
 
@@ -119,7 +112,7 @@ Ratings describe the document. They cannot establish job performance, a percenti
 
 ## AI configuration and cost control
 
-The full ZIP includes the English [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) sentence transformer, its tokenizer and its Apache 2.0 license under `model/`. Source-only builds fetch the same pinned files with SHA-256 verification. It runs locally on the CPU via ONNX Runtime. It compares the meaning of resume excerpts, a target and practice topics. It selects examples and relevant exercises from a question library. All numerical ratings use an inspectable rubric. If the model cannot run, the service logs a warning and labels the rules-only result. The included container was tested on x86-64. Verify model compatibility on other hardware. English text and conventional section headings work best.
+The build downloads and verifies the English [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) sentence transformer, its tokenizer and its Apache 2.0 license under `model/`. Source-only builds fetch the same pinned files with SHA-256 verification. It runs locally on the CPU via ONNX Runtime. It compares the meaning of resume excerpts, a target and practice topics. It selects examples and relevant exercises from a question library. All numerical ratings use an inspectable rubric. If the model cannot run, the service logs a warning and labels the rules-only result. The included container was tested on x86-64. Verify model compatibility on other hardware. English text and conventional section headings work best.
 
 The worker extracts up to 12 pages of text from PDFs and the document body from DOCX files. Maximum upload size is 5 MB. A scanned or locked document needs readable text for scoring. In private reviews, replace the file. In submitted applications, the recruiter may review the original manually and the applicant can upload a readable replacement while still under review.
 
@@ -138,9 +131,9 @@ Design references include the [OPM structured interview guide](https://www.opm.g
 
 ## Operations
 
-- Store the SQLite volume and backups on access-controlled, encrypted storage. Set `SH_RESUME_RETENTION_DAYS` to expire both private files and submitted resumes after your chosen interval. The worker uses the upload date of each copy. Ranking summaries remain available until the applicant withdraws their application or the operator removes the relevant records. Apply the same retention policy to backups.
-- Create a consistent backup with `docker compose exec web flask --app wsgi backup /data/smarthire-backup.sqlite3`, then copy it to protected storage using `docker compose cp web:/data/smarthire-backup.sqlite3 ./smarthire-backup.sqlite3`. To restore, stop web and worker, replace the database with the backup, remove stale SQLite WAL and SHM sidecars from the old database, then restart both services.
-- To reset an account password, run `docker compose exec web flask --app wsgi set-password name@example.com`. This invalidates existing sessions.
+- Store the PostgreSQL volume and backups on access-controlled, encrypted storage. Set `SH_RESUME_RETENTION_DAYS` to expire both private files and submitted resumes after your chosen interval. The worker uses the upload date of each copy. Ranking summaries remain available until the applicant withdraws their application or the operator removes the relevant records. Apply the same retention policy to backups.
+- Create a PostgreSQL archive with `docker compose exec web python manage.py backup /data/smarthire.dump`. Copy it to protected storage and rehearse `pg_restore` into a fresh database. Match the client version to your server.
+- Run `docker compose exec web python manage.py set-password name@example.com` for an operator reset. This invalidates existing sessions.
 - Candidate lists export as CSV or as downloadable PDF. Both formats use the current filters and candidate ranking. Keep downloaded reports within the organization’s data retention policy.
 
 ## Expanded project walkthrough

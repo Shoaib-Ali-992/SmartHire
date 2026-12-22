@@ -1,4 +1,6 @@
 """Evidence checks shared by the two separately authorized review workflows."""
+from fastapi import Depends
+from uuid import UUID
 import json
 import re
 
@@ -118,11 +120,10 @@ def setup(app, db, require, limit):
     from screening import ResumeError
     from storage import file_key
     from cryptography.exceptions import InvalidTag
-    from flask import jsonify, request
+    from transport import json_response, request
 
-    @app.post("/api/hiring-review/<uuid:application_id>")
-    @require("recruiter")
-    def assess(user, application_id):
+    @app.post("/api/hiring-review/{application_id:uuid}")
+    def assess(application_id: UUID, user: dict = Depends(require("recruiter"))):
         if not app.testing and not request.is_secure:
             raise ApiError("Use the HTTPS application.",403)
         c, uid, aid = db(), user["id"], str(application_id)
@@ -153,7 +154,7 @@ def setup(app, db, require, limit):
                 existing=c.execute("""SELECT r.id FROM hiring_requests h JOIN ai_results r ON h.result_id=r.id
                     WHERE h.id=? AND r.owner=? AND r.resume_version=?""",(key_id,uid,str(version))).fetchone()
                 if existing:
-                    return jsonify(result_id=existing["id"],cached=True)
+                    return json_response(result_id=existing["id"],cached=True)
                 lease = int(time.time())+150
                 if not c.execute("""INSERT INTO hiring_requests(id,application_id,lease) VALUES(?,?,?)
                     ON CONFLICT(id) DO UPDATE SET lease=excluded.lease
@@ -187,7 +188,7 @@ def setup(app, db, require, limit):
                                      (result["result_id"],key_id,lease)).rowcount:
                         raise ApiError("The review changed. Please refresh.",409)
                     records.audit(c,uid,"Reviewed application evidence via API")
-                return jsonify(result)
+                return json_response(result)
             finally:
                 with write(c):
                     (shared.finish if org else jobs.finish)(c,meter,row,answer)
@@ -204,7 +205,7 @@ def bulk(c,app,user,job,text,form,consume):
     from storage import file_key
     from cryptography.exceptions import InvalidTag
 
-    from flask import request
+    from transport import request
     if not app.testing and not request.is_secure:
         raise ApiError("Use the HTTPS application.",403)
     uid=user["id"]

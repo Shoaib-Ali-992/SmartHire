@@ -9,3 +9,12 @@
 **/*.pyc
 **/.env
 **/*.sqlite3*
+
+!web/
+!web/**
+web/.next
+web/out
+web/generated
+web/node_modules
+web/.env*
+web/**/*.env*

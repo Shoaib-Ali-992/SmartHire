@@ -5,7 +5,9 @@ import os
 import secrets
 from urllib.parse import urlsplit
 
-from flask import redirect, render_template_string, request, session
+from transport import redirect, request, session
+from fastapi.responses import HTMLResponse
+from jinja2 import Environment
 
 import re
 import ai_records as records
@@ -71,12 +73,10 @@ def setup(app, db, account, limit):
                                 and os.getenv("SH_FILE_KEY")))):
         return
 
-    @app.before_request
-    def reserve_first_user():
-        if request.path == "/api/register" and unused(db()):
-            raise ApiError("The operator must complete workspace setup before registration.", 403)
+    app.config["RESERVE_SETUP"] = True
 
-    @app.route("/setup", methods=["GET", "POST"])
+    @app.get("/setup",include_in_schema=False)
+    @app.post("/setup",include_in_schema=False)
     def first_admin():
         if not app.testing and (
             not request.is_secure or request.host.lower() != urlsplit(origin).netloc.lower()
@@ -87,9 +87,9 @@ def setup(app, db, account, limit):
 
         def page(error="", status=200):
             session["setup_nonce"] = secrets.token_urlsafe(32)
-            return (
-                render_template_string(
-                    PAGE, nonce=session["setup_nonce"], error=error,
+            return HTMLResponse(
+                Environment(autoescape=True).from_string(PAGE).render(
+                    nonce=session["setup_nonce"], error=error,
                     codespace=os.getenv("CODESPACES") == "true",
                     railway=os.getenv("SH_DEPLOYMENT") == "railway",
                 ),

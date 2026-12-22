@@ -1,7 +1,9 @@
 """SmartHire web application and authenticated JSON API."""
+from fastapi import Depends
+from fastapi.exceptions import RequestValidationError
+import contracts
 
 from datetime import date, datetime, timedelta, timezone
-from functools import wraps
 from hashlib import sha256
 import account_access as access
 import signup
@@ -24,9 +26,9 @@ import resume_studio as studio
 import workspace_ai
 import ai_web, ai_records, ai_providers
 from storage import file_key, protect, unlock, scan, snapshot as backup_database
-from flask import Flask, g, jsonify, redirect, request, send_file, session
-from werkzeug.exceptions import HTTPException
-from werkzeug.middleware.proxy_fix import ProxyFix
+from transport import SmartHire, script_policy, g, json_response, redirect, request, send_file, session
+from starlette.exceptions import HTTPException
+from fastapi.responses import FileResponse, PlainTextResponse
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
@@ -72,7 +74,7 @@ def required_string(body, key, maximum):
 
 
 def json_body():
-    body = request.get_json(silent=True)
+    body = request.payload
     if not isinstance(body, dict):
         raise ApiError("Send a valid request body.")
     return body
@@ -155,11 +157,11 @@ def get_upload():
 
 
 def create_app(overrides=None):
-    app = Flask(__name__, static_folder=str(ROOT / "static"), static_url_path="/static")
+    app = SmartHire()
     development = os.getenv("SH_DEVELOPMENT") == "1"
     app.config.update(
         SECRET_KEY=os.getenv("SH_SECRET_KEY"),
-        DATABASE=os.getenv("SH_DATABASE", str(ROOT / "instance" / "smarthire.sqlite3")),
+        DATABASE=os.getenv("SH_DATABASE"),
         SESSION_COOKIE_NAME="smarthire",
         SESSION_COOKIE_SECURE=not development,
         SESSION_COOKIE_HTTPONLY=True,
@@ -194,8 +196,8 @@ def create_app(overrides=None):
         raise RuntimeError("Set SH_PUBLIC_URL to the public HTTPS URL when SMTP is configured.")
     if not development and os.getenv("SH_TRUSTED_HOSTS"):
         app.config["TRUSTED_HOSTS"] = os.environ["SH_TRUSTED_HOSTS"].split(",")
-    if os.getenv("SH_BEHIND_PROXY") == "1":
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+    if not app.testing and not str(app.config["DATABASE"]).startswith(("postgres://","postgresql://")):
+        raise RuntimeError("Set SH_DATABASE to a PostgreSQL connection URL.")
     file_key()
     initialize(app.config["DATABASE"])
     dummy_hash = generate_password_hash(secrets.token_hex(24))
@@ -205,13 +207,7 @@ def create_app(overrides=None):
             g.db = connect(app.config["DATABASE"])
         return g.db
 
-    @app.teardown_appcontext
-    def close_db(error):
-        conn = g.pop("db", None)
-        if conn is not None:
-            conn.close()
-
-    @app.after_request
+    hashes = script_policy()
     def headers(response):
         if request.is_secure and not development:
             response.headers["Strict-Transport-Security"] = "max-age=15552000"
@@ -223,7 +219,7 @@ def create_app(overrides=None):
         response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
         frame_policy = "" if allow_frame else "; frame-ancestors 'none'"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; "
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' " + hashes + "; "
             "img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'" + frame_policy
         )
         if request.path.startswith(("/api/", "/auth/")) or request.path in ("/", "/demo", "/signin"):
@@ -232,21 +228,21 @@ def create_app(overrides=None):
             response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
-    @app.errorhandler(ApiError)
-    def api_error(error):
-        return jsonify(error=str(error)), error.code
+    app.secure(headers)
 
-    @app.errorhandler(413)
-    def upload_too_large(error):
-        return jsonify(error="Choose a PDF or DOCX file up to 5 MB."), 413
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_, error):
+        # Never echo a password, verification code, document or provider credential.
+        return json_response(error="Check the required fields and try again.", status_code=400)
 
-    @app.errorhandler(HTTPException)
-    def http_error(error):
-        if request.path.startswith("/api/"):
-            return jsonify(error=error.description), error.code
-        return error
+    @app.exception_handler(ApiError)
+    async def api_error(_, error):
+        return json_response(error=str(error), status_code=error.code)
 
-    @app.before_request
+    @app.exception_handler(HTTPException)
+    async def http_error(_, error):
+        return json_response(error=str(error.detail), status_code=error.status_code)
+
     def check_csrf():
         if request.path == "/api/billing/webhook":
             return
@@ -255,6 +251,8 @@ def create_app(overrides=None):
             supplied = request.headers.get("X-CSRF-Token", "")
             if not token or not secrets.compare_digest(token.encode(), supplied.encode()):
                 raise ApiError("Session expired. Refresh the page and try again.", 403)
+
+    app.router.dependencies.append(Depends(check_csrf))
 
     def session_digest():
         return sha256(session.get("sid", "").encode()).hexdigest()
@@ -289,27 +287,19 @@ def create_app(overrides=None):
         require_signed_out()
 
     def require(role=None):
-        def decorator(view):
-            @wraps(view)
-            def guarded(*args, **kwargs):
-                user = account()
-                if user is None:
-                    raise ApiError("Sign in to continue.", 401)
-                # A tab from a previous login must never load a different account's data.
-                current = request.headers.get("X-CSRF-Token")
-                if current is not None and not secrets.compare_digest(
-                    current.encode(), session["csrf"].encode()
-                ):
-                    raise ApiError("Your sign-in has changed. Refresh this page.", 401)
-                if app.config["MAIL_ENABLED"] and not user["verified"]:
-                    raise ApiError("Verify your email address to use your workspace.", 403)
-                if role and user["role"] != role:
-                    raise ApiError("Your account cannot perform this action.", 403)
-                return view(user, *args, **kwargs)
-
-            return guarded
-
-        return decorator
+        def authenticated():
+            user = account()
+            if user is None:
+                raise ApiError("Sign in to continue.", 401)
+            current = request.headers.get("X-CSRF-Token")
+            if current is not None and not secrets.compare_digest(current.encode(), session["csrf"].encode()):
+                raise ApiError("Your sign-in has changed. Refresh this page.", 401)
+            if app.config["MAIL_ENABLED"] and not user["verified"]:
+                raise ApiError("Verify your email address to use your workspace.", 403)
+            if role and user["role"] != role:
+                raise ApiError("Your account cannot perform this action.", 403)
+            return user
+        return authenticated
 
     def limit(action, identity, maximum, seconds):
         stamp = int(time.time())
@@ -353,7 +343,6 @@ def create_app(overrides=None):
 
     def log_in(user):
         session.clear()
-        session.permanent = True
         session["uid"] = user["id"]
         session["sid"] = secrets.token_urlsafe(32)
         session["version"] = user["auth_version"]
@@ -375,28 +364,28 @@ def create_app(overrides=None):
 
     @app.get("/")
     def index():
-        return app.send_static_file("index.html")
+        return app.frontend()
 
     @app.get("/signin")
     def sign_in():
-        return app.send_static_file("index.html")
+        return app.frontend()
 
     @app.get("/demo")
     def demo():
         if account():
             return redirect("/")
-        return app.send_static_file("index.html") if app.config["DEMO_ENABLED"] else ("Not found", 404)
+        return app.frontend() if app.config["DEMO_ENABLED"] else PlainTextResponse("Not found", 404)
 
     @app.get("/readyz")
     def readiness():
         beat = db().execute("SELECT updated FROM worker_health WHERE id='main'").fetchone()
         ready = bool(beat and time.time() - beat["updated"] < 180)
-        return jsonify(status="ready" if ready else "waiting"), 200 if ready else 503
+        return json_response(status="ready" if ready else "waiting",status_code=200 if ready else 503)
 
     @app.get("/healthz")
     def health():
         db().execute("SELECT 1 FROM users LIMIT 1").fetchone()
-        return jsonify(status="ok")
+        return json_response(status="ok")
 
     @app.get("/downloads/SmartHire.zip")
     def source():
@@ -409,12 +398,11 @@ def create_app(overrides=None):
 
     @app.get("/api/session")
     def get_session():
-        return jsonify(session_payload(account()))
+        return json_response(session_payload(account()))
 
-    @app.post("/api/login")
-    def login():
-        require_signed_out()
-        body = json_body()
+    @app.post("/api/login", dependencies=[Depends(require_signed_out)])
+    def login(payload: contracts.Credentials):
+        body = payload.model_dump()
         email = required_string(body, "email", 254).lower()
         password = required_password(body, minimum=1)
         limit("login-ip", request.remote_addr or "", 20, 900)
@@ -423,7 +411,7 @@ def create_app(overrides=None):
         good = check_password_hash(user["password_hash"] if user else dummy_hash, password)
         if not user or not good:
             raise ApiError("Email or password is incorrect.", 401)
-        return jsonify(login_step(user))
+        return json_response(login_step(user))
 
     def signup_limits(email):
         if not access.email_ready(app.config):
@@ -438,7 +426,7 @@ def create_app(overrides=None):
     def registration_status():
         require_signed_out()
         pending = signup.status(db(), session.get("signup"))
-        return jsonify(pendingSignup=pending)
+        return json_response(pendingSignup=pending)
 
     @app.post("/api/register/resend")
     def resend_signup():
@@ -450,7 +438,7 @@ def create_app(overrides=None):
             raise ApiError("Start sign-up again to get a new code.",409)
         signup_limits(pending["email"])
         signup.resend(db(), ticket, ApiError)
-        return jsonify(pendingSignup=signup.status(db(), ticket)),202
+        return json_response(pendingSignup=signup.status(db(), ticket), status_code=202)
 
     @app.post("/api/register/cancel")
     def cancel_signup():
@@ -459,25 +447,25 @@ def create_app(overrides=None):
         if ticket:
             with write(db()):
                 db().execute("DELETE FROM pending_signups WHERE id=?", (ticket,))
-        return jsonify(session_payload(None))
+        return json_response(session_payload(None))
 
-    @app.post("/api/register/verify")
-    def verify_signup():
-        require_signed_out()
+    @app.post("/api/register/verify", dependencies=[Depends(require_signed_out)])
+    def verify_signup(payload: contracts.Verification):
         limit("verify-signup-ip", request.remote_addr or "", 40, 900)
-        supplied = required_string(json_body(), "code", 6)
+        supplied = required_string(payload.model_dump(), "code", 6)
         if not re.fullmatch(r"[0-9]{6}", supplied):
             raise ApiError("Enter a six-digit code.")
         user = signup.complete(db(), session.get("signup"), supplied, app.secret_key, now(), ApiError, queue_email)
         if not user:
             raise ApiError(signup.INVALID)
-        return jsonify(log_in(user)),201
+        return json_response(log_in(user), status_code=201)
 
-    @app.post("/api/register")
-    def register():
-        require_signed_out()
+    @app.post("/api/register", dependencies=[Depends(require_signed_out)])
+    def register(payload: contracts.Registration):
+        if app.config.get("RESERVE_SETUP") and first_setup.unused(db()):
+            raise ApiError("The operator must complete workspace setup before registration.",403)
         limit("register-ip", request.remote_addr or "", 12, 3600)
-        body = json_body()
+        body = payload.model_dump()
         name = required_string(body, "name", 100)
         email = required_string(body, "email", 254).lower()
         password = required_password(body)
@@ -493,7 +481,7 @@ def create_app(overrides=None):
             ticket = signup.begin(db(),session.get("signup"),email,role,name,
                                   generate_password_hash(password),promoter,ApiError)
             session["signup"] = ticket
-            return jsonify(pendingSignup=signup.status(db(), ticket)),202
+            return json_response(pendingSignup=signup.status(db(), ticket), status_code=202)
         identity = str(uuid4())
         password_hash = generate_password_hash(password)
         try:
@@ -511,7 +499,7 @@ def create_app(overrides=None):
                 "Unable to register this address. Try signing in or contacting your administrator.", 409
             ) from error
         user = db().execute("SELECT * FROM users WHERE id=?", (identity,)).fetchone()
-        return jsonify(log_in(user)), 201
+        return json_response(log_in(user), status_code=201)
 
     @app.post("/api/logout")
     def logout():
@@ -519,7 +507,7 @@ def create_app(overrides=None):
             with write(db()):
                 db().execute("DELETE FROM login_sessions WHERE digest=?", (session_digest(),))
         session.clear()
-        return jsonify(session_payload(None))
+        return json_response(session_payload(None))
 
     def send_verification(user_id):
         stamp = int(time.time())
@@ -547,7 +535,7 @@ def create_app(overrides=None):
             limit("verify-user", user["id"], 4, 3600)
             with write(db()):
                 send_verification(user["id"])
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
     @app.post("/api/verification")
     def verify_email():
@@ -561,21 +549,21 @@ def create_app(overrides=None):
             access.verified(db(),identity,app.secret_key)
         if session.get("uid") == identity:
             g.pop("user", None)
-        return jsonify(session_payload(account()))
+        return json_response(session_payload(account()))
 
     @app.post("/api/password/availability")
     def availability():
         # One provider metadata request at most per two minutes per deployment.
         # No email address or message is supplied, and only the worker contacts Brevo.
         if access.email_ready(app.config):
-            return jsonify(ready=True)
+            return json_response(ready=True)
         flag = os.getenv("SH_MAIL_READY")
         if not flag:
-            return jsonify(ready=False)
+            return json_response(ready=False)
         limit("mail-availability", "worker", 1, 120)
         with open(flag + ".probe", "w", encoding="ascii") as probe:
             probe.write("check")
-        return jsonify(ready=False,pending=True),202
+        return json_response(ready=False,pending=True, status_code=202)
 
     @app.post("/api/password/request")
     def request_password():
@@ -589,7 +577,7 @@ def create_app(overrides=None):
         limit("reset-wait", email, 1, 60)
         with write(db()):
             access.issue(db(),email,queue_email)
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
     @app.post("/api/password/reset")
     def reset_password():
@@ -618,13 +606,12 @@ def create_app(overrides=None):
         if not uid:
             raise ApiError("The code is invalid or expired. Request a new code after five attempts.")
         session.clear()
-        return jsonify(session_payload(None))
+        return json_response(session_payload(None))
 
     @app.get("/api/workspace")
-    @require()
-    def get_workspace(user):
+    def get_workspace(user: dict = Depends(require())):
         if user["role"] == "admin":
-            return jsonify(jobs=[], candidates=[])
+            return json_response(jobs=[], candidates=[])
         recruiter = user["role"] == "recruiter"
         if recruiter:
             jobs = (
@@ -706,11 +693,10 @@ def create_app(overrides=None):
                         **summary,
                         "target": json.loads(review["target"]),
                     }
-        return jsonify(data)
+        return json_response(data)
 
     @app.post("/api/me/resume")
-    @require("applicant")
-    def save_private_resume(user):
+    def save_private_resume(user: dict = Depends(require("applicant"))):
         limit("resume-user", user["id"], 15, 3600)
         source = request.form.get("application")
         if not source:
@@ -768,7 +754,7 @@ def create_app(overrides=None):
                     raise ApiError("Choose a valid review target.") from error
                 review_id = schedule_review(user["id"], revision, target)
                 review_jobs.schedule(db(), app, user, review_id, request.form)
-        return jsonify(revision=revision), 201
+        return json_response(revision=revision, status_code=201)
 
     def private_resume(user, revision):
         saved = (
@@ -783,9 +769,8 @@ def create_app(overrides=None):
             raise ApiError("Saved resume unavailable. Refresh and choose a resume again.", 404)
         return {**dict(saved), "resume": unlock(saved["resume"])}
 
-    @app.get("/api/me/resume/<uuid:revision>")
-    @require("applicant")
-    def download_private_resume(user, revision):
+    @app.get("/api/me/resume/{revision:uuid}")
+    def download_private_resume(revision: UUID, user: dict = Depends(require("applicant"))):
         saved = private_resume(user, revision)
         return send_file(
             io.BytesIO(saved["resume"]),
@@ -794,9 +779,8 @@ def create_app(overrides=None):
             as_attachment=True,
         )
 
-    @app.delete("/api/me/resume/<uuid:revision>")
-    @require("applicant")
-    def delete_private_resume(user, revision):
+    @app.delete("/api/me/resume/{revision:uuid}")
+    def delete_private_resume(revision: UUID, user: dict = Depends(require("applicant"))):
         with write(db()):
             db().execute("DELETE FROM past_reviews WHERE user_id=?", (user["id"],))
             deleted = (
@@ -809,7 +793,7 @@ def create_app(overrides=None):
             )
             if not deleted:
                 raise ApiError("Saved resume unavailable. Refresh the page.", 404)
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
     def review_target(body):
         if not isinstance(body, dict):
@@ -867,20 +851,18 @@ def create_app(overrides=None):
         )
         return review_id
 
-    @app.post("/api/me/resume/<uuid:revision>/review")
-    @require("applicant")
-    def review_saved(user, revision):
+    @app.post("/api/me/resume/{revision:uuid}/review")
+    def review_saved(revision: UUID, user: dict = Depends(require("applicant"))):
         limit("review-user", user["id"], 15, 3600)
         with write(db()):
             private_resume(user, revision)
             body = json_body()
             identity = schedule_review(user["id"], str(revision), review_target(body))
             review_jobs.schedule(db(), app, user, identity, body)
-        return jsonify(id=identity), 202
+        return json_response(id=identity, status_code=202)
 
-    @app.get("/api/me/reviews/<uuid:review_id>")
-    @require("applicant")
-    def get_review(user, review_id):
+    @app.get("/api/me/reviews/{review_id:uuid}")
+    def get_review(review_id: UUID, user: dict = Depends(require("applicant"))):
         row = (
             db()
             .execute(
@@ -920,13 +902,12 @@ def create_app(overrides=None):
                     pass  # A previously saved review remains readable if extraction fails.
         report["completedSteps"] = [r["step"] for r in db().execute(
             "SELECT step FROM review_steps WHERE review_id=? ORDER BY step", (str(review_id),)).fetchall()]
-        return jsonify(report)
+        return json_response(report)
 
-    @app.post("/api/me/reviews/<uuid:review_id>/progress")
-    @require("applicant")
-    def review_progress(user, review_id):
-        rid, body = str(review_id), json_body()
-        step, done = body.get("step"), body.get("done")
+    @app.post("/api/me/reviews/{review_id:uuid}/progress")
+    def review_progress(review_id: UUID, payload: contracts.Progress, user: dict = Depends(require("applicant"))):
+        rid = str(review_id)
+        step, done = payload.step, payload.done
         if step not in ("gap","evidence","presentation","practice","followup","verify") or type(done) is not bool:
             raise ApiError("Choose a valid review step.")
         limit("review-progress",user["id"],120,600)
@@ -942,7 +923,7 @@ def create_app(overrides=None):
             else:
                 db().execute("DELETE FROM review_steps WHERE review_id=? AND step=?", (rid,step))
             saved = db().execute("SELECT step FROM review_steps WHERE review_id=? ORDER BY step", (rid,)).fetchall()
-        return jsonify(completedSteps=[r["step"] for r in saved])
+        return json_response(completedSteps=[r["step"] for r in saved])
 
     @app.post("/api/demo/review")
     def demo_review():
@@ -964,12 +945,11 @@ def create_app(overrides=None):
         result = analyze_text(text, target, allow_providers=False)
         result["ats"] = compatibility(text, target["skills"], preview=False)
         result.pop("questions", None)
-        return jsonify(result=result, target=target, filename=filename, size=len(data), id=str(uuid4()))
+        return json_response(result=result, target=target, filename=filename, size=len(data), id=str(uuid4()))
 
     @app.post("/api/jobs")
-    @require("recruiter")
-    def create_job(user):
-        details = job_details(json_body())
+    def create_job(payload: contracts.Posting, user: dict = Depends(require("recruiter"))):
+        details = job_details(payload.model_dump())
         identity = str(uuid4())
         stamp = now()
         with write(db()):
@@ -979,12 +959,11 @@ def create_app(overrides=None):
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (identity, user["id"], *details, stamp, stamp),
             )
-        return jsonify(id=identity), 201
+        return json_response(id=identity, status_code=201)
 
-    @app.patch("/api/jobs/<uuid:job_id>")
-    @require("recruiter")
-    def update_job(user, job_id):
-        details = job_details(json_body())
+    @app.patch("/api/jobs/{job_id:uuid}")
+    def update_job(job_id: UUID, payload: contracts.Posting, user: dict = Depends(require("recruiter"))):
+        details = job_details(payload.model_dump())
         with write(db()):
             row = owned_job(db(), str(job_id), user["id"])
             if row["archived"]:
@@ -994,12 +973,11 @@ def create_app(overrides=None):
                 experience=?,open=?,deadline=?,updated=? WHERE id=?""",
                 (*details, now(), str(job_id)),
             )
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
-    @app.post("/api/jobs/<uuid:job_id>/archive")
-    @require("recruiter")
-    def archive_job(user, job_id):
-        archived = json_body().get("archived")
+    @app.post("/api/jobs/{job_id:uuid}/archive")
+    def archive_job(job_id: UUID, payload: contracts.Publication, user: dict = Depends(require("recruiter"))):
+        archived = payload.archived
         if type(archived) is not bool:
             raise ApiError("Choose whether to archive or restore this posting.")
         stamp = now()
@@ -1010,22 +988,20 @@ def create_app(overrides=None):
                     "UPDATE jobs SET archived=?,open=0,updated=? WHERE id=?",
                     (stamp if archived else None, stamp, str(job_id)),
                 )
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
-    @app.delete("/api/jobs/<uuid:job_id>")
-    @require("recruiter")
-    def delete_job(user, job_id):
+    @app.delete("/api/jobs/{job_id:uuid}")
+    def delete_job(job_id: UUID, user: dict = Depends(require("recruiter"))):
         with write(db()):
             identity = str(job_id)
             owned_job(db(), identity, user["id"])
             if db().execute("SELECT 1 FROM applications WHERE job_id=? LIMIT 1", (identity,)).fetchone():
                 raise ApiError("Archive this job to keep its application history.", 409)
             db().execute("DELETE FROM jobs WHERE id=?", (identity,))
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
-    @app.post("/api/jobs/<uuid:job_id>/applications")
-    @require("applicant")
-    def submit(user, job_id):
+    @app.post("/api/jobs/{job_id:uuid}/applications")
+    def submit(job_id: UUID, user: dict = Depends(require("applicant"))):
         limit("apply-user", user["id"], 15, 3600)
         years = request.form.get("experience", "")
         if years and (not re.fullmatch(r"[0-9]{1,2}", years) or int(years) > 70):
@@ -1092,11 +1068,10 @@ def create_app(overrides=None):
                     "Application received",
                     f"Your application for {job['title']} was received. Sign in to SmartHire for updates.",
                 )
-        return jsonify(id=identity), 202
+        return json_response(id=identity, status_code=202)
 
-    @app.get("/api/applications/<uuid:application_id>")
-    @require()
-    def application_details(user, application_id):
+    @app.get("/api/applications/{application_id:uuid}")
+    def application_details(application_id: UUID, user: dict = Depends(require())):
         identity = str(application_id)
         row = accessible_application(db(), identity, user, include_analysis=True)
         events = (
@@ -1112,7 +1087,7 @@ def create_app(overrides=None):
             timeline.insert(0, {"label": "Application submitted", "occurred": row["applied"]})
         if studio.enabled():
             hidden=user["role"]=="recruiter" and auth.member(db(), user["id"])["blind"]
-            return jsonify(profile={},evidence={},feedback=None,insights={},interview=None,
+            return json_response(profile={},evidence={},feedback=None,insights={},interview=None,
                            questions=[],coaching=None,source=None,timeline=timeline,
                            filename="Hidden" if hidden else row["filename"])
         profile = json.loads(row["profile"] or "{}")
@@ -1145,7 +1120,7 @@ def create_app(overrides=None):
             }
         )
         if reviewer and auth.member(db(), user["id"])["blind"]:
-            return jsonify(
+            return json_response(
                 profile={"skills": json.loads(row["matched"])},
                 evidence={},
                 feedback=None,
@@ -1159,7 +1134,7 @@ def create_app(overrides=None):
                 timeline=timeline,
                 filename="Hidden",
             )
-        return jsonify(
+        return json_response(
             profile=profile,
             evidence=evidence,
             feedback=None if reviewer else row["feedback"],
@@ -1174,9 +1149,8 @@ def create_app(overrides=None):
             filename=row["filename"],
         )
 
-    @app.get("/api/applications/<uuid:application_id>/resume")
-    @require()
-    def download_resume(user, application_id):
+    @app.get("/api/applications/{application_id:uuid}/resume")
+    def download_resume(application_id: UUID, user: dict = Depends(require())):
         row = accessible_application(db(), str(application_id), user, include_resume=True)
         if user["role"] == "recruiter" and auth.member(db(), user["id"])["blind"]:
             raise ApiError("Turn off blind screening to access personal information.", 403)
@@ -1189,9 +1163,8 @@ def create_app(overrides=None):
             as_attachment=True,
         )
 
-    @app.patch("/api/applications/<uuid:application_id>/resume")
-    @require("applicant")
-    def replace_resume(user, application_id):
+    @app.patch("/api/applications/{application_id:uuid}/resume")
+    def replace_resume(application_id: UUID, user: dict = Depends(require("applicant"))):
         limit("apply-user", user["id"], 15, 3600)
         filename, kind, data = get_upload()
         identity = str(application_id)
@@ -1210,14 +1183,11 @@ def create_app(overrides=None):
             )
             db().execute("DELETE FROM ai_results WHERE application_id=?", (identity,))
             application_event(db(), identity, "Replacement resume uploaded", stamp)
-        return jsonify(ok=True), 202
+        return json_response(ok=True, status_code=202)
 
-    @app.patch("/api/applications/<uuid:application_id>")
-    @require("recruiter")
-    def decide(user, application_id):
-        body = json_body()
-        status = body.get("status")
-        previous = body.get("previous")
+    @app.patch("/api/applications/{application_id:uuid}")
+    def decide(application_id: UUID, payload: contracts.Decision, user: dict = Depends(require("recruiter"))):
+        status, previous = payload.status, payload.previous
         if status not in STATUSES or previous not in STATUSES:
             raise ApiError("Choose a valid application status.")
         identity = str(application_id)
@@ -1241,11 +1211,10 @@ def create_app(overrides=None):
                         "Application update",
                         f"Your application for {row['title']} was marked {status.lower()}. Sign in to SmartHire for details.",
                     )
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
-    @app.delete("/api/applications/<uuid:application_id>")
-    @require("applicant")
-    def withdraw(user, application_id):
+    @app.delete("/api/applications/{application_id:uuid}")
+    def withdraw(application_id: UUID, user: dict = Depends(require("applicant"))):
         identity = str(application_id)
         with write(db()):
             accessible_application(db(), identity, user)
@@ -1254,7 +1223,7 @@ def create_app(overrides=None):
                 ("received:" + identity, f"decision:{identity}:%"),
             )
             db().execute("DELETE FROM applications WHERE id=?", (identity,))
-        return jsonify(ok=True)
+        return json_response(ok=True)
 
     @app.post("/api/resume")
     def demo_extract():
@@ -1285,12 +1254,12 @@ def create_app(overrides=None):
             allow_providers=False,
         )
         result.pop("questions", None)
-        return jsonify(result)
+        return json_response(result)
 
     @app.get("/demo/sample-resume.pdf")
     def sample_resume():
         require_demo()
-        return app.send_static_file("samples/sample-resume.pdf")
+        return FileResponse(ROOT/"static/samples/sample-resume.pdf")
 
     @app.post("/api/demo/coaching")
     def demo_coaching():
@@ -1331,11 +1300,10 @@ def create_app(overrides=None):
         )
         questions = excerpts(payload.get("questions"), 3, 420)
         job = {"title": title, "skills": matched + missing}
-        return jsonify(coaching=build_coaching(job, profile, matched, missing, evidence, questions))
+        return json_response(coaching=build_coaching(job, profile, matched, missing, evidence, questions))
 
     @app.post("/api/reports/pdf")
-    @require("recruiter")
-    def export_report(user):
+    def export_report(user: dict = Depends(require("recruiter"))):
         if auth.member(db(), user["id"])["blind"]:
             raise ApiError("Exports are disabled in blind mode.", 403)
         ids = json_body().get("ids")

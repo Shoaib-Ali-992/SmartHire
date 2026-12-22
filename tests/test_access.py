@@ -1,4 +1,5 @@
 """Fictional inbox, accounts and provider. No external delivery."""
+from api_test import client_for, cli_for
 import os
 import re
 import unittest
@@ -18,7 +19,7 @@ class Access(unittest.TestCase):
         self.addCleanup(f.doCleanups)
         f.setUp()
         f.app.config["RECOVERY_MAIL"]=True
-        self.c=f.app.test_client()
+        self.c=client_for(f.app)
         self.db=connect(f.dbfile)
         self.addCleanup(self.db.close)
         self.send=lambda client,path,**kw:f.mutate(client,"/api/"+path,body=kw)
@@ -135,7 +136,7 @@ class Access(unittest.TestCase):
         wallet=lambda:self.f.recruiter.get("/api/hub").json["referral"]
         code=wallet()["code"]
         for alias in ("example.person@example.test","example.person+again@example.test"):
-            c=self.f.app.test_client()
+            c=client_for(self.f.app)
             signup=self.send(c,"register",email=alias,name="Referral test",role="applicant",password=PASSWORD,invite=code)
             self.assertEqual(signup.status_code,201)
             self.assertEqual(self.reset(self.issue(alias),alias).status_code,200)
