@@ -119,7 +119,7 @@ def configured(env):
         "SH_WORKSPACE_AI": "1" if env.get("SH_WORKSPACE_AI","1") == "1" else "0",
         "SH_PERSONAL_AI": "1" if env.get("SH_PERSONAL_AI", "1") == "1" else "0",
         "SH_AI_DAILY_LIMIT": "0",
-        "SH_RESUME_RETENTION_DAYS": "7",
+        "SH_RESUME_RETENTION_DAYS": "0",
         "SH_DEMO_ENABLED": "0",
         "SH_DEVELOPMENT": "0",
         "OPENBLAS_NUM_THREADS": "1",
@@ -162,8 +162,16 @@ def main():
     keep = {k: v for k, v in os.environ.items() if k in (
         "PATH", "LANG", "PYTHONDONTWRITEBYTECODE", "PYTHONUNBUFFERED", "TZ", "TMPDIR"
     )}
+    allow_import = os.getenv("SH_MIGRATE_V1") == "1"
     os.environ.clear()
     os.environ.update(keep, **settings)
+    from cutover import ensure_postgres
+    try:
+        ensure_postgres(Path("/data/smarthire"), settings["SH_DATABASE"], allow_import)
+    except Exception as error:
+        # Never log connection strings, provider credentials, row values or resume content.
+        print("SmartHire migration stopped:", type(error).__name__, getattr(error, "sqlstate", ""), flush=True)
+        raise SystemExit("No traffic admitted. Check migration diagnostics and the previous volume.") from None
     supervise()
 
 

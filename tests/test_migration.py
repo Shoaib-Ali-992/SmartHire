@@ -17,8 +17,8 @@ class Migration(unittest.TestCase):
         dest = self.enterContext(database())
         trial = self.enterContext(database())
         fixture=Connectors()
-        self.addCleanup(fixture.doCleanups)
         self.enterContext(patch.dict(os.environ,SH_TEST_POSTGRES=''))
+        self.addCleanup(fixture.doCleanups)
         fixture.setUp()
         _,aid=fixture.upload()
         original=Path(fixture.dbfile).read_bytes()
@@ -34,3 +34,49 @@ class Migration(unittest.TestCase):
         with self.assertRaises(ValueError):
             migrate(fixture.dbfile,dest,True)
         self.assertEqual(Path(fixture.dbfile).read_bytes(),original)
+
+    def test_railway_rehearsal_commit_and_restart(self):
+        import psycopg
+        from cutover import ensure_postgres
+        from server import create_app
+        from api_test import client_for
+        dest=self.enterContext(database())
+        other=self.enterContext(database())
+        fixture=Connectors()
+        self.enterContext(patch.dict(os.environ, SH_TEST_POSTGRES=''))
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        _,aid=fixture.upload()
+        path=Path(fixture.dbfile)
+        original=path.read_bytes()
+        with self.assertRaises(ValueError):
+            ensure_postgres(path.parent,dest)
+        from cryptography.exceptions import InvalidTag
+        import secrets
+        with patch.dict(os.environ, SH_FILE_KEY=secrets.token_urlsafe(32)):
+            with self.assertRaises(InvalidTag):
+                ensure_postgres(path.parent,dest,True)
+        with psycopg.connect(dest) as pg:
+            self.assertIsNone(pg.execute("SELECT to_regclass('public.users')").fetchone()[0])
+        ensure_postgres(path.parent,dest,True)
+        self.assertEqual(path.read_bytes(),original)
+        self.assertTrue(list(path.parent.glob("before-postgres-*.sqlite3")))
+        with psycopg.connect(dest) as pg:
+            archive=b"".join(unlock(r[0]) for r in pg.execute("SELECT data FROM smarthire_archive.original ORDER BY part"))
+            self.assertIn(archive,[f.read_bytes() for f in path.parent.glob("before-postgres-*.sqlite3")])
+            self.assertEqual(pg.execute("SELECT count(*) FROM login_sessions").fetchone()[0],0)
+            pg.execute("UPDATE applications SET status='Shortlisted' WHERE id=%s",(aid,))
+        ensure_postgres(path.parent,dest)
+        ensure_postgres(path.parent,dest,True)
+        with self.assertRaises(ValueError):
+            ensure_postgres(path.parent,other,True)
+        app=create_app(dict(TESTING=True,DATABASE=dest,SECRET_KEY="a"*40,SESSION_COOKIE_SECURE=False))
+        for who in ('applicant','owner','other'):
+            client=client_for(app)
+            result=fixture.mutate(client,"/api/login",body=dict(email=who+'@example.test',password='example passphrase'))
+            self.assertEqual(result.status_code,200)
+            applications=client.get('/api/workspace').json['candidates']
+            self.assertEqual(len(applications),0 if who=='other' else 1)
+            if applications:
+                self.assertEqual(applications[0]['status'],'Shortlisted')
+                self.assertEqual(client.get('/api/applications/'+aid+'/resume').status_code,200)

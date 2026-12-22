@@ -27,6 +27,7 @@ class Railway(unittest.TestCase):
         self.assertEqual(settings["SH_LOCAL_AI"], "0")
         self.assertEqual(settings["SH_AI_DAILY_LIMIT"], "0")
         self.assertEqual(settings["SH_DEMO_ENABLED"], "0")
+        self.assertEqual(settings["SH_RESUME_RETENTION_DAYS"], "0")
         self.assertNotIn("OPENAI_API_KEY", settings)
         self.assertIn("healthcheck.railway.app", settings["SH_TRUSTED_HOSTS"].split(","))
 

@@ -215,20 +215,24 @@ def retire_legacy_access(conn):
     conn.execute("UPDATE ai_questions SET share=0 WHERE share<>0")
 
 
+def postgres_schema(conn):
+    # SQLite REAL values are 64-bit. Preserve unit prices and metering precision.
+    schema = (SCHEMA.replace("INTEGER PRIMARY KEY", "BIGSERIAL PRIMARY KEY")
+              .replace(" BLOB", " BYTEA").replace(" REAL", " DOUBLE PRECISION"))
+    for statement in schema.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+    conn.execute("ALTER TABLE applications ADD COLUMN IF NOT EXISTS insights TEXT")
+    conn.execute(
+        "ALTER TABLE applications ADD COLUMN IF NOT EXISTS resume_version INTEGER NOT NULL DEFAULT 1"
+    )
+
+
 def initialize(path):
     if postgres(path):
         with closing(connect(path)) as conn, write(conn):
-            schema = SCHEMA.replace("INTEGER PRIMARY KEY", "BIGSERIAL PRIMARY KEY").replace(
-                " BLOB", " BYTEA"
-            )
-            for statement in schema.split(";"):
-                if statement.strip():
-                    conn.execute(statement)
+            postgres_schema(conn)
             retire_legacy_access(conn)
-            conn.execute("ALTER TABLE applications ADD COLUMN IF NOT EXISTS insights TEXT")
-            conn.execute(
-                "ALTER TABLE applications ADD COLUMN IF NOT EXISTS resume_version INTEGER NOT NULL DEFAULT 1"
-            )
         return
     Path(path).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with closing(connect(path)) as conn:
