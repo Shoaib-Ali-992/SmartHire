@@ -80,3 +80,30 @@ class Migration(unittest.TestCase):
             if applications:
                 self.assertEqual(applications[0]['status'],'Shortlisted')
                 self.assertEqual(client.get('/api/applications/'+aid+'/resume').status_code,200)
+
+    def test_earlier_release_preserves_rows_and_archives_retired_grants(self):
+        from cutover import ensure_postgres, ADDITIVE
+        import psycopg
+        import sqlite3
+        import tempfile
+        from db import SCHEMA
+        target=self.enterContext(database())
+        self.enterContext(patch.dict(os.environ,SH_FILE_KEY=__import__('secrets').token_urlsafe(32)))
+        folder=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with closing(sqlite3.connect(folder/'smarthire.sqlite3')) as old:
+            old.executescript(SCHEMA.split('CREATE TABLE IF NOT EXISTS review_jobs')[0])
+            old.execute('ALTER TABLE applications ADD COLUMN insights TEXT')
+            old.execute('ALTER TABLE applications ADD COLUMN resume_version INTEGER NOT NULL DEFAULT 1')
+            old.execute("CREATE TABLE ai_clients(id TEXT PRIMARY KEY)")
+            old.execute("INSERT INTO ai_clients VALUES('inactive')")
+            old.execute("INSERT INTO users VALUES('u','Member','u@example.test','hash','applicant',0,1,'2026-01-02')")
+            old.execute("INSERT INTO outbox(id,user_id,subject,body,next_attempt,sent_at) VALUES('s','u','sent',char(0),0,'2026-01-01')")
+            old.execute("INSERT INTO outbox(id,user_id,subject,body,next_attempt) VALUES('p','u','queued','retain',1)")
+            old.commit()
+        ensure_postgres(folder,target,True)
+        with psycopg.connect(target) as pg:
+            self.assertEqual(pg.execute("SELECT id,body FROM outbox ORDER BY id").fetchall(),[("p","retain"),("s","")])
+            self.assertEqual(pg.execute("SELECT name FROM users").fetchone(),('Member',))
+            self.assertEqual(pg.execute("SELECT count(*) FROM hiring_requests").fetchone(),(0,))
+            self.assertIsNone(pg.execute("SELECT to_regclass('public.ai_clients')").fetchone()[0])
+            self.assertIn(b'inactive',unlock(pg.execute("SELECT data FROM smarthire_archive.original LIMIT 1").fetchone()[0]))

@@ -18,6 +18,12 @@ from storage import protect, unlock, file_key
 # These remain in the encrypted archive. Never reactivate credentials or replay model requests.
 ARCHIVE_ONLY = frozenset("""login_sessions account_tokens pending_signups signup_receipts
 recovery_codes session_codes personal_ai api_limits referral_boosts review_jobs worker_health""".split())
+# Tables added after the first API release may be absent on the earlier schema.
+ADDITIVE = frozenset("""review_jobs api_meter api_limits review_history worker_health workspace_provider
+workspace_meter review_reports review_steps hiring_requests pending_signups signup_receipts recovery_codes
+referral_accounts referral_signups referral_awards referral_boosts""".split())
+# These v1 access grants are preserved only inside the encrypted backup.
+RETIRED = frozenset("ai_replays ai_grants ai_clients ai_assertions ai_tasks".split())
 CHUNK = 512 * 1024
 
 
@@ -67,11 +73,19 @@ def fingerprint(row):
 
 def transfer(source, pg, copy):
     tables={r[0] for r in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    require(set(TABLES).issubset(tables), "missing source tables")
-    require(not {t for t in tables-set(TABLES) if not t.startswith("sqlite_")}, "unknown source tables")
+    missing=set(TABLES)-tables
+    require(missing<=ADDITIVE, "missing required tables "+",".join(sorted(missing-ADDITIVE)))
+    if missing and copy:
+        print("SmartHire migration: initializing newer tables",",".join(sorted(missing)),flush=True)
+    require(not {t for t in tables-set(TABLES)-RETIRED if not t.startswith("sqlite_")}, "unknown source tables")
     stats={}
     for table in TABLES:
         if table in ARCHIVE_ONLY:
+            continue
+        if table in missing:
+            q=sql.SQL("SELECT COUNT(*) FROM {}").format(sql.Identifier(table))
+            require(pg.execute(q).fetchone()==(0,), "nonempty new table "+table)
+            stats[table]=0
             continue
         cols=[r[0] for r in pg.execute("""SELECT column_name FROM information_schema.columns
             WHERE table_schema=current_schema() AND table_name=%s ORDER BY ordinal_position""",(table,))]
@@ -80,7 +94,14 @@ def transfer(source, pg, copy):
         selected=sql.SQL(",").join(map(sql.Identifier,cols))
         ref=sql.Identifier(table)
         stmt=sql.SQL("SELECT {} FROM {}").format(selected,ref)
-        rows=source.execute(stmt.as_string(pg))
+        # v1 clears a delivered message with char(0). PostgreSQL uses an empty
+        # string for exactly this marker (see storage.Postgres.execute). The
+        # original bytes remain unchanged in both recovery copies.
+        source_stmt=stmt.as_string(pg)
+        if table=="outbox":
+            source_stmt=source_stmt.replace('"body"', """CASE WHEN sent_at IS NOT NULL
+                AND body=char(0) THEN '' ELSE body END AS body""")
+        rows=source.execute(source_stmt)
         expected=Counter()
         if copy:
             with pg.cursor() as c, c.copy(sql.SQL("COPY {} ({}) FROM STDIN").format(ref,selected)) as stream:
