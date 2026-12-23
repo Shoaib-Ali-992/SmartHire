@@ -92,7 +92,11 @@ def recovery_message(c, mail):
                 "Never share this code with anyone.\n\nIf you did not request this, ignore this email.")
 
 
-def consume(c, email, code, secret):
+def reset_digest(ticket, csrf):
+    return "verified:" + hmac.digest(csrf.encode(), ticket.encode(), "sha256").hex()
+
+
+def verify_reset_code(c, email, code, secret, csrf):
     # Invalid guesses must commit too. The caller raises errors outside the transaction.
     row = c.execute("""UPDATE recovery_codes SET attempts=attempts+1
         WHERE user_id=(SELECT id FROM users WHERE email=?) AND attempts<5 AND expires>?
@@ -100,7 +104,19 @@ def consume(c, email, code, secret):
         RETURNING user_id,challenge""",(email,int(time.time()),email)).fetchone()
     if not row or not hmac.compare_digest(pin(recovery_seed(secret),row["challenge"]),code):
         return None
-    return row["user_id"]
+    # Retire the OTP immediately. A replacement code overwrites this same row.
+    ticket = secrets.token_urlsafe(32)
+    c.execute("""UPDATE recovery_codes SET challenge=?, attempts=5, expires=?
+                 WHERE user_id=? AND challenge=?""",
+              (reset_digest(ticket, csrf), int(time.time())+300, row["user_id"], row["challenge"]))
+    return ticket
+
+
+def redeem_reset(c, ticket, csrf):
+    row = c.execute("""DELETE FROM recovery_codes WHERE challenge=? AND expires>? AND attempts=5
+        AND version=(SELECT auth_version FROM users WHERE users.id=recovery_codes.user_id)
+        RETURNING user_id""",(reset_digest(ticket, csrf), int(time.time()))).fetchone()
+    return row["user_id"] if row else None
 
 
 def profile(c, uid):

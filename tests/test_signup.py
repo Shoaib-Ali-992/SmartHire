@@ -225,7 +225,9 @@ class Signup(unittest.TestCase):
         with patch.dict(os.environ,SH_RECOVERY_SEED=self.seed),patch("worker.dispatch_mail") as dispatch:
             self.assertTrue(worker.mail_one(self.db))
             pin = re.search(r"[0-9]{6}",dispatch.call_args.args[0]["body"]).group()
-            result = self.f.mutate(self.client,"/api/password/reset",body=dict(email=email,code=pin,password=PASSWORD))
+            verified = self.f.mutate(self.client,"/api/password/verify",body=dict(email=email,code=pin))
+            self.assertEqual(verified.status_code,200)
+            result = self.f.mutate(self.client,"/api/password/reset",body=dict(resetTicket=verified.json["resetTicket"],password=PASSWORD))
             self.assertEqual(result.status_code,200)
             self.assertTrue(worker.mail_one(self.db))
             message=dispatch.call_args.args[0]

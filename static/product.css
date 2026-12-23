@@ -64,3 +64,14 @@
  .showcase {display:none}.new-brand {font-size:21px}.access-content input:not([type=radio]) {font-size:16px}
  .access-content h1{font-size:32px}.entry .auth-switch{font-size:13px}
 }
+
+.reset-stage{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.reset-stage .recovery-symbol{margin:0}
+.reset-progress{font-size:12px;font-weight:650;color:var(--muted);text-align:end}
+.reset-progress div{display:flex;gap:4px;margin-top:7px}
+.reset-progress i{width:25px;height:4px;border-radius:4px;background:var(--border)}
+.reset-progress .active{background:var(--accent)}
+.reset-address{display:block;margin-top:8px;font-weight:600;font-size:14px;overflow-wrap:anywhere;color:var(--ink)}
+.reset-flow .auth-label{flex-wrap:wrap}
+.reset-flow .pin-input{min-height:54px}
+.reset-flow .auth-status{font-size:13px;color:var(--muted)}

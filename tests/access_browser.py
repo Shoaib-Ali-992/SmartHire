@@ -32,11 +32,24 @@ def run(page,base,f):
     assert loc("#auth-email").input_value()=="applicant@example.test"
     page.click("#recovery-form [type=submit]")
     loc("#email-pin").wait_for()
+    assert loc("#auth-password, #auth-confirm").count()==0
+    assert loc("#recovery-form [type=submit]").inner_text().strip()=="Verify code"
     layout("recovery")
     with closing(connect(f.dbfile)) as db:
         cid=db.execute("SELECT challenge FROM recovery_codes").fetchone()["challenge"]
         code=account_access.pin(account_access.recovery_seed(f.app.secret_key),cid)
+    page.fill("#email-pin","000000" if code!="000000" else "000001")
+    page.click("#recovery-form [type=submit]")
+    loc("#recovery-form .form-error:visible").wait_for()
+    assert loc("#auth-password, #auth-confirm").count()==0
     page.fill("#email-pin",code)
+    with page.expect_response(lambda r:r.url.endswith("/password/verify")) as checked:
+        page.click("#recovery-form [type=submit]")
+    assert checked.value.status==200
+    loc("#auth-password").wait_for()
+    assert loc("#email-pin, #send-again").count()==0
+    assert loc("#auth-password").evaluate("e=>document.activeElement===e")
+    layout("password")
     page.fill("#auth-password","New test password")
     page.fill("#auth-confirm","Different passphrase")
     page.click("#recovery-form [type=submit]")

@@ -22,43 +22,57 @@ function passwordInput(label, key='password', current=false) {
     <button type="button" class="eye-control" aria-label="Show password" aria-pressed="false" aria-controls="auth-${key}">${icon('eye')}</button></div></div>`;
 }
 let resendAfter=0, recoveryTimer;
-function showRecovery(mode, email='', message='') {
+const recoveryState=new WeakMap<HTMLFormElement,{email:string;ticket:string}>();
+function showRecovery(mode:'request'|'verify'|'reset', email='', message='', ticket='') {
   clearInterval(recoveryTimer);
-  const reset = mode === 'reset';
+  if(mode==='reset'&&!ticket)return showRecovery('request',email);
+  const reset = mode === 'reset', verify = mode === 'verify';
   const enabled = sessionInfo.recoveryEnabled;
-  document.title='Reset your password | SmartHire';
+  const step=reset?3:verify?2:1;
+  const heading=reset?'Set a new password':verify?'Verify your email':'Reset your password';
+  const hint=reset?'Email verified. Choose a new password within 5 minutes.':
+    verify?'If your account exists, check your inbox for a six-digit code. It expires in 10 minutes.':
+    'Enter your account email to receive a one-time code.';
+  document.title=heading+' | SmartHire';
   views.content(`<main id="main" class="recovery-page">
     <div class="auth-container">
       <a class="brand" href="/signin"><img src="/static/assets/favicon.png" alt="">SmartHire</a>
-      <section class="auth-card">
-        <span class="recovery-symbol">${icon(reset?'envelope-check':'shield-lock')}</span>
-        <h2>${reset?'Set a new password':'Reset your password'}</h2>
-        ${enabled?`<p>${reset?'If your account exists, check your inbox for a six-digit code. It expires in 10 minutes.':'Enter your account email to receive a one-time code.'}</p>
-        <form id="recovery-form" data-mode="${mode}">
-          ${emailInput(email,reset)}
-          ${reset?`<div class="auth-label"><label for="email-pin">Email code</label>
+      <section class="auth-card reset-flow" aria-labelledby="reset-heading">
+        <div class="reset-stage">
+          <span class="recovery-symbol">${icon(reset?'shield-check':verify?'envelope-check':'shield-lock')}</span>
+          ${enabled?`<div class="reset-progress"><span>${urdu?'مرحلہ '+step+' از 3':'Step '+step+' of 3'}</span>
+           <div aria-hidden="true">${[1,2,3].map(n=>`<i class="${n<=step?'active':''}"></i>`).join('')}</div></div>`:''}
+        </div>
+        <h2 id="reset-heading">${heading}</h2>
+        ${enabled?`<p id="reset-hint">${hint}</p>
+        ${verify?`<bdi class="reset-address" dir="ltr" translate="no">${e(email)}</bdi>`:''}
+        <form id="recovery-form" data-mode="${mode}" aria-describedby="reset-hint">
+          ${mode==='request'?emailInput(email):''}
+          ${verify?`<div class="auth-label"><label for="email-pin">Email code</label>
             <button type="button" class="text-button" id="send-again">Resend code</button></div>
             <input class="pin-input" id="email-pin" name="code" type="text" required inputmode="numeric" autocomplete="one-time-code"
-              maxlength="6" pattern="[0-9]{6}" placeholder="000000" dir="ltr">
-            ${passwordInput('New password')}${passwordInput('Confirm password','confirm')}
+              maxlength="6" pattern="[0-9]{6}" placeholder="000000" dir="ltr" aria-describedby="reset-hint">`:''}
+          ${reset?`${passwordInput('New password')}${passwordInput('Confirm password','confirm')}
             <small>Use at least 12 characters.</small>`:''}
           <p class="form-error" role="alert" hidden></p>
           <p class="auth-status" role="status" ${message?'':'hidden'}>${e(message)}</p>
-          <button class="btn primary" type="submit">${reset?'Save new password':'Send email code'} ${icon(reset?'check-lg':'send')}</button>
-          ${reset?'<button type="button" class="text-button" id="change-recovery-email">Change email address</button>':''}
+          <button class="btn primary" type="submit">${reset?'Save new password':verify?'Verify code':'Send email code'} ${icon(reset?'check-lg':verify?'arrow-right':'send')}</button>
+          ${verify?'<button type="button" class="text-button" id="change-recovery-email">Change email address</button>':''}
         </form>`:'<p class="mail-off" role="status">Email recovery is temporarily unavailable. Please contact your SmartHire administrator.</p>'}
         ${!enabled && sessionInfo.canRetryMail?`<button class="btn secondary" id="retry-delivery" type="button">${icon('arrow-repeat')} ${urdu?'دوبارہ چیک کریں':'Check again'}</button>`:''}
         <a class="text-button recovery-back" href="/signin">${icon('arrow-left')} Back to sign in</a>
       </section>
     </div>
   </main>`);
-  document.querySelector(reset?'#email-pin':'#auth-email')?.focus();
+  const currentForm=document.querySelector<HTMLFormElement>('#recovery-form');
+  if(currentForm)recoveryState.set(currentForm,{email,ticket});
+  document.querySelector<HTMLInputElement>(reset?'#auth-password':verify?'#email-pin':'#auth-email')?.focus();
   const resend=document.getElementById('send-again');
   if(!resend)return;
   function tick(){
     if(!resend.isConnected){ clearInterval(recoveryTimer);return; }
     const seconds=Math.max(0,Math.ceil((resendAfter-Date.now())/1000));
-    resend.disabled=seconds>0;
+    resend.disabled=seconds>0||!!resend.form.dataset.busy;
     resend.textContent=seconds?(urdu?'دوبارہ بھیجیں ':'Resend in ')+seconds+'s':(urdu?'دوبارہ بھیجیں':'Resend code');
     if(!seconds)clearInterval(recoveryTimer);
   }
@@ -105,42 +119,65 @@ document.addEventListener('click', async event=>{
     btn.setAttribute('aria-pressed',String(reveal));
     btn.setAttribute('aria-label',urdu?(reveal?'پاس ورڈ چھپائیں':'پاس ورڈ دکھائیں'):(reveal?'Hide password':'Show password'));
   }else if(btn.id==='change-recovery-email'){
-    showRecovery('request',btn.form.elements.email.value);
+    showRecovery('request',recoveryState.get(btn.form)?.email);
   }else if(btn.id==='send-again'){
     const form=btn.form;
+    const email=recoveryState.get(form)?.email;
+    if(!email||form.dataset.busy)return;
+    form.dataset.busy='yes';
     btn.disabled=true;
     formError(form,'');
     try{
-      await post('/password/request',{email:form.elements.email.value});
+      await post('/password/request',{email});
       if(!form.isConnected)return;
       resendAfter=Date.now()+60000;
-      showRecovery('reset',form.elements.email.value,'Use the latest code from your email.');
+      showRecovery('verify',email,'Use the latest code from your email.');
     }catch(error){formError(form,error.message);btn.disabled=false;}
+    finally{delete form.dataset.busy;}
   }
 });
-async function submitRecovery(form) {
-  const submit = form.querySelector('[type="submit"]');
+async function submitRecovery(form:HTMLFormElement) {
+  if(form.dataset.busy)return;
+  const submit = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
   const values = Object.fromEntries(new FormData(form));
+  const {email,ticket}=recoveryState.get(form)!;
+  const mode=form.dataset.mode;
+  form.dataset.busy='yes';
   submit.disabled = true;
   formError(form, '');
+  form.querySelector<HTMLElement>('.auth-status')!.hidden=true;
   try {
-    if (form.dataset.mode === 'reset') {
+    if(mode==='verify'){
+      const result=await post('/password/verify',{email,code:values.code});
+      if(!form.isConnected)return;
+      if(!result.resetTicket)throw Error('Verify your email code first.');
+      showRecovery('reset',email,'',result.resetTicket);
+    }else if(mode==='reset'){
       if(values.password!==values.confirm)throw Error('Passwords do not match.');
-      sessionInfo = await post('/password/reset',{password:values.password,email:values.email,code:values.code});
+      sessionInfo = await post('/password/reset',{password:values.password,resetTicket:ticket});
+      recoveryState.delete(form);
       sessionChannel?.postMessage('changed');
       signUp = false;
       renderAuth();
-      document.getElementById('auth-email').value=values.email;
+      document.getElementById('auth-email').value=email;
       document.getElementById('auth-password').focus();
       notify(accountText('Password updated. Sign in with your new password.','پاس ورڈ تبدیل ہو گیا ہے۔ نئے پاس ورڈ سے لاگ اِن کریں۔'));
     } else {
-      await post('/password/request',{email:values.email});
+      const address=String(values.email).trim();
+      await post('/password/request',{email:address});
+      if(!form.isConnected)return;
       resendAfter=Date.now()+60000;
-      showRecovery('reset',values.email);
+      showRecovery('verify',address);
     }
   } catch (error) {
+    if(mode==='reset'&&error.code===410){
+      recoveryState.delete(form);
+      return showRecovery('request',email,accountText('Verification expired. Request a new email code.','تصدیق کی مدت ختم ہو گئی۔ نیا کوڈ منگوائیں۔'));
+    }
     formError(form, error.message);
+    if(mode==='verify')form.querySelector<HTMLInputElement>('#email-pin')?.select();
   } finally {
+    delete form.dataset.busy;
     submit.disabled = false;
   }
 }

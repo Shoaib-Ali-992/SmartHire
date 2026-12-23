@@ -1508,6 +1508,10 @@ toolHandlers.preview = async (_, btn) => {
 
 // Locale entries apply to interface text only. User documents and employer content retain their original language.
 const translations = {
+  'Verify your email':'اپنے ای میل کی تصدیق کریں',
+  'Verify code':'کوڈ کی تصدیق کریں',
+  'Email verified. Choose a new password within 5 minutes.':'ای میل کی تصدیق ہو گئی۔ پانچ منٹ کے اندر نیا پاس ورڈ بنائیں۔',
+  'The code is invalid or expired. Request a new code after five attempts.':'کوڈ غلط ہے یا اس کی مدت ختم ہو گئی ہے۔ پانچ کوششوں کے بعد نیا کوڈ منگوائیں۔',
   'Welcome back': 'دوبارہ خوش آمدید',
   'Choose the workspace you’ll use with this email.': 'اس ای میل کے لیے اپنے اکاؤنٹ کی قسم منتخب کریں۔',
   'Sign in to your SmartHire workspace.': 'اپنا اسمارٹ ہائر اکاؤنٹ کھولیں۔',

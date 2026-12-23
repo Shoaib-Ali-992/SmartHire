@@ -31,7 +31,36 @@ class Access(unittest.TestCase):
         return access.pin(access.recovery_seed(self.f.app.secret_key),row["challenge"])
 
     def reset(self,code,email=EMAIL):
-        return self.send(self.c,"password/reset",email=email,code=code,password=PASSWORD)
+        verified=self.send(self.c,"password/verify",email=email,code=code)
+        if verified.status_code!=200:
+            return verified
+        return self.send(self.c,"password/reset",resetTicket=verified.json["resetTicket"],password=PASSWORD)
+
+    def test_verification_is_required_and_bound_to_browser(self):
+        code=self.issue()
+        self.assertEqual(self.send(self.c,"password/reset",email=EMAIL,code=code,password=PASSWORD).status_code,400)
+        verified=self.send(self.c,"password/verify",email=EMAIL,code=code)
+        self.assertEqual(verified.status_code,200)
+        ticket=verified.json["resetTicket"]
+        self.assertEqual(self.send(self.c,"password/verify",email=EMAIL,code=code).status_code,400)
+        self.assertEqual(self.f.applicant.get("/api/workspace").status_code,200)
+        def save(client,pw=PASSWORD):
+            return self.send(client,"password/reset",resetTicket=ticket,password=pw)
+        self.assertEqual(save(client_for(self.f.app)).status_code,410)
+        self.assertEqual(save(self.c,"short").status_code,400)
+        self.assertEqual(save(self.c).status_code,200)
+        self.assertEqual(save(self.c).status_code,410)
+        self.assertEqual(self.f.applicant.get("/api/workspace").status_code,401)
+
+    def test_verification_expires_and_is_invalidated_by_resend(self):
+        def verify():
+            return self.send(self.c,"password/verify",email=EMAIL,code=self.issue()).json["resetTicket"]
+        ticket=verify()
+        self.db.execute("DELETE FROM rate_limits")
+        replacement=verify()
+        self.assertEqual(self.send(self.c,"password/reset",resetTicket=ticket,password=PASSWORD).status_code,410)
+        self.db.execute("UPDATE recovery_codes SET expires=0")
+        self.assertEqual(self.send(self.c,"password/reset",resetTicket=replacement,password=PASSWORD).status_code,410)
 
     def test_reset_dispatch_sessions_and_replay(self):
         self.assertEqual(self.send(self.c,"password/request",email="unknown@example.test").json,dict(ok=True))

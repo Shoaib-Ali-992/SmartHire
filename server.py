@@ -579,19 +579,32 @@ def create_app(overrides=None):
             access.issue(db(),email,queue_email)
         return json_response(ok=True)
 
-    @app.post("/api/password/reset")
-    def reset_password():
+    @app.post("/api/password/verify")
+    def verify_password_code():
         body = json_body()
-        password = required_password(body)
         limit("reset-use-ip", request.remote_addr or "", 15, 3600)
         email = required_string(body, "email", 254).lower()
         code = required_string(body, "code", 6)
         if not re.fullmatch("[0-9]{6}", code):
             raise ApiError("Enter the six-digit email code.")
         limit("reset-use-email",email,15,3600)
+        with write(db()):
+            ticket = access.verify_reset_code(db(), email, code, app.secret_key, session["csrf"])
+        if not ticket:
+            raise ApiError("The code is invalid or expired. Request a new code after five attempts.")
+        return json_response(resetTicket=ticket)
+
+    @app.post("/api/password/reset")
+    def reset_password():
+        body = json_body()
+        ticket = required_string(body, "resetTicket", 43)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}", ticket):
+            raise ApiError("Verify your email code first.")
+        password = required_password(body)
+        limit("reset-save-ip", request.remote_addr or "", 15, 3600)
         password_hash = generate_password_hash(password)
         with write(db()):
-            uid = access.consume(db(), email, code, app.secret_key)
+            uid = access.redeem_reset(db(), ticket, session["csrf"])
             if uid:
                 db().execute(
                     "UPDATE users SET password_hash=?,verified=1,auth_version=auth_version+1 WHERE id=?",
@@ -604,7 +617,7 @@ def create_app(overrides=None):
                 db().execute("DELETE FROM login_sessions WHERE user_id=? OR digest=?", (uid, session_digest()))
                 account_mail.password_changed(queue_email, db(), uid, str(uuid4()))
         if not uid:
-            raise ApiError("The code is invalid or expired. Request a new code after five attempts.")
+            raise ApiError("Verification expired. Request a new email code.", 410)
         session.clear()
         return json_response(session_payload(None))
 
